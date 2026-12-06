@@ -1,0 +1,38 @@
+name: Upload Melotune 1.0.27 debug APK
+
+on:
+  push:
+    branches:
+      - release/v1.0.27-auto-upload
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 61364e2261aa89ad0be9b35d00ec740103ffe1a1
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build and verify the APK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+          bash gradlew --no-daemon assembleDebug
+          apk=app/build/outputs/apk/debug/Melotune-1.0.27-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "versionCode='21' versionName='1.0.27'"
+          sha256sum "$apk"
+      - name: Upload to the existing draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v1.0.27-auto --json isDraft,targetCommitish | jq -e '.isDraft and .targetCommitish == "61364e2261aa89ad0be9b35d00ec740103ffe1a1"'
+          gh release upload v1.0.27-auto app/build/outputs/apk/debug/Melotune-1.0.27-debug.apk
