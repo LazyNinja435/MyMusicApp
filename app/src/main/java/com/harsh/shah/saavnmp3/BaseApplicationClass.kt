@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import androidx.appcompat.app.AppCompatDelegate
 import com.harsh.shah.saavnmp3.activities.SettingsActivity.SettingsSharedPrefManager
+import com.harsh.shah.saavnmp3.utils.ErrorReports
 import com.harsh.shah.saavnmp3.utils.IosBackGestureHelper
 import com.harsh.shah.saavnmp3.utils.MusicPlayerManager
 import com.harsh.shah.saavnmp3.utils.SharedPreferenceManager
@@ -13,6 +14,7 @@ open class BaseApplicationClass : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ErrorReports.installCrashHandler(this)
 
         sharedPreferenceManager = SharedPreferenceManager.getInstance(this)
         com.harsh.shah.saavnmp3.utils.ThemeManager.init(this)

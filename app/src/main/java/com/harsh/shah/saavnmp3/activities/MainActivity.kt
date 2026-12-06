@@ -51,6 +51,7 @@ import com.harsh.shah.saavnmp3.utils.SharedPreferenceManager
 import com.harsh.shah.saavnmp3.utils.SuperMixManager
 import com.harsh.shah.saavnmp3.utils.SuperMixResult
 import com.harsh.shah.saavnmp3.utils.ThemeManager
+import com.harsh.shah.saavnmp3.utils.ErrorReports
 import com.harsh.shah.saavnmp3.utils.UpdateUtil
 import com.harsh.shah.saavnmp3.utils.attachSnapHelper
 import com.harsh.shah.saavnmp3.utils.toQueueTrack
@@ -438,6 +439,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ErrorReports.onResume(this)
         NetworkChangeReceiver.registerReceiver(this, networkChangeReceiver)
         showSavedLibrariesData()
         showRecentlyPlayedData()
@@ -463,6 +465,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        ErrorReports.onPause(this)
         super.onPause()
         NetworkChangeReceiver.unregisterReceiver(this, networkChangeReceiver)
         MiniPlayerHelper.onActivityPause(this)
