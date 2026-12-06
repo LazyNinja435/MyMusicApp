@@ -1,8 +1,10 @@
 package com.harsh.shah.saavnmp3.utils
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +16,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.harsh.shah.saavnmp3.network.utility.RequestNetwork
@@ -239,10 +240,10 @@ object UpdateUtil {
             .show()
 
         Thread {
+            var downloadedApk: File? = null
             try {
-                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-                val apkFile = File(updatesDir, "melotune-update.apk")
-                if (apkFile.exists()) apkFile.delete()
+                val apkFile = File.createTempFile("melotune-update-", ".apk", context.cacheDir)
+                downloadedApk = apkFile
 
                 val request = Request.Builder().url(apkUrl).get().build()
                 downloadClient.newCall(request).execute().use { response ->
@@ -277,43 +278,60 @@ object UpdateUtil {
                     }
                 }
 
-                mainHandler.post {
-                    if (progressDialog.isShowing) progressDialog.dismiss()
-                    if (!cancelled.get()) {
-                        installApk(context, apkFile)
+                if (!cancelled.get()) {
+                    runCatching {
+                        SharedPreferenceManager.getInstance(context).exportLibraryBackupSync()
+                    }.onFailure { Log.w(TAG, "Pre-update library backup failed", it) }
+                    installApk(context, apkFile, cancelled) {
+                        mainHandler.post { progressDialog.dismiss() }
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "In-app update download failed", e)
+                Log.e(TAG, "In-app update failed", e)
                 mainHandler.post {
-                    if (progressDialog.isShowing) progressDialog.dismiss()
+                    progressDialog.dismiss()
                     if (!cancelled.get()) {
-                        Toast.makeText(
-                            context,
-                            "Update download failed: ${e.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        ErrorReports.recordInstallFailure(context, e.stackTraceToString())
                     }
                 }
+            } finally {
+                downloadedApk?.delete()
             }
         }.start()
     }
 
-    private fun installApk(context: Context, apkFile: File) {
+    private fun installApk(
+        context: Context,
+        apkFile: File,
+        cancelled: AtomicBoolean,
+        onReady: () -> Unit
+    ) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(context.packageName)
+        params.setSize(apkFile.length())
+        val sessionId = installer.createSession(params)
+        var committed = false
         try {
-            SharedPreferenceManager.getInstance(context).exportLibraryBackupSync()
-        } catch (e: Exception) {
-            Log.w(TAG, "Pre-update library backup failed: ${e.message}")
+            installer.openSession(sessionId).use { session ->
+                session.openWrite("base.apk", 0, apkFile.length()).use { output ->
+                    apkFile.inputStream().use { input -> input.copyTo(output) }
+                    session.fsync(output)
+                }
+                if (!cancelled.get()) {
+                    val callback = PendingIntent.getBroadcast(
+                        context,
+                        sessionId,
+                        Intent(context, UpdateInstallReceiver::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                    )
+                    onReady()
+                    session.commit(callback.intentSender)
+                    committed = true
+                }
+            }
+        } finally {
+            if (!committed) runCatching { installer.abandonSession(sessionId) }
         }
-        val apkUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(installIntent)
     }
 }

@@ -196,6 +196,10 @@
             android:name=".widgets.WidgetControlReceiver"
             android:exported="true" />
 
+        <receiver
+            android:name=".utils.UpdateInstallReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
