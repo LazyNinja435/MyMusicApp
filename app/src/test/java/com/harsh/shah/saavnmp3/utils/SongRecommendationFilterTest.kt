@@ -51,6 +51,24 @@ class SongRecommendationFilterTest {
         assertEquals(listOf("live", "telugu-1", "telugu-2"), results.map { it.id })
     }
 
+    @Test
+    fun excludesDislikedSongIds() {
+        val results = uniqueSongRecommendations(
+            candidates = listOf(
+                song("disliked-1", "Bad Track"),
+                song("good-1", "Good Track One"),
+                song("disliked-2", "Another Bad Track"),
+                song("good-2", "Good Track Two")
+            ),
+            seed = song("seed", "Seed Track"),
+            queuedTracks = emptyMap(),
+            limit = 10,
+            excludedIds = setOf("disliked-1", "disliked-2")
+        )
+
+        assertEquals(listOf("good-1", "good-2"), results.map { it.id })
+    }
+
     private fun song(id: String, title: String): SongResponse.Song {
         val json = JsonObject().apply {
             addProperty("id", id)

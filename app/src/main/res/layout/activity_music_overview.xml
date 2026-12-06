@@ -182,29 +182,83 @@
             android:textColor="@color/textSec"
             android:textSize="@dimen/_12ssp" />
 
-        <!-- Audio Quality Chip Badge -->
-        <com.google.android.material.card.MaterialCardView
+        <!-- Like / Audio Quality / Dislike Row -->
+        <LinearLayout
+            android:id="@+id/reaction_quality_row"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:layout_marginTop="@dimen/_6sdp"
-            app:cardCornerRadius="999dp"
-            app:strokeWidth="0dp"
-            app:cardElevation="0dp"
-            app:cardBackgroundColor="@color/surfaceContainerHighest">
+            android:layout_marginTop="@dimen/_8sdp"
+            android:gravity="center"
+            android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/track_quality"
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="@dimen/_36sdp"
+                android:layout_height="@dimen/_36sdp"
+                app:cardCornerRadius="999dp"
+                app:strokeWidth="0dp"
+                app:cardElevation="0dp"
+                app:cardBackgroundColor="@color/surfaceContainerHighest">
+
+                <ImageView
+                    android:id="@+id/dislike_icon"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="@dimen/_8sdp"
+                    android:src="@drawable/thumb_down_outline_24px"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@color/textSec"
+                    android:contentDescription="Dislike" />
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="@dimen/_8sdp"
-                android:paddingVertical="@dimen/_2sdp"
-                android:fontFamily="@font/avenir_next_bold"
-                android:text="320 KBPS"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="@dimen/_9ssp" />
+                android:layout_marginHorizontal="@dimen/_12sdp"
+                app:cardCornerRadius="999dp"
+                app:strokeWidth="0dp"
+                app:cardElevation="0dp"
+                app:cardBackgroundColor="@color/surfaceContainerHighest">
 
-        </com.google.android.material.card.MaterialCardView>
+                <TextView
+                    android:id="@+id/track_quality"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="@dimen/_8sdp"
+                    android:paddingVertical="@dimen/_2sdp"
+                    android:fontFamily="@font/avenir_next_bold"
+                    android:text="320 KBPS"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="@dimen/_9ssp" />
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="@dimen/_36sdp"
+                android:layout_height="@dimen/_36sdp"
+                app:cardCornerRadius="999dp"
+                app:strokeWidth="0dp"
+                app:cardElevation="0dp"
+                app:cardBackgroundColor="@color/surfaceContainerHighest">
+
+                <ImageView
+                    android:id="@+id/like_icon"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="@dimen/_8sdp"
+                    android:src="@drawable/thumb_up_outline_24px"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@color/textSec"
+                    android:contentDescription="Like" />
+
+            </com.google.android.material.card.MaterialCardView>
+
+        </LinearLayout>
 
         <!-- Spacer -->
         <View
@@ -218,10 +272,11 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/_6sdp">
 
-            <SeekBar
+            <com.harsh.shah.saavnmp3.utils.customview.WavySeekBar
                 android:id="@+id/seekbar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="32dp"
                 android:progressTint="?attr/colorPrimary"
                 android:thumbTint="?attr/colorPrimary"
                 app:layout_constraintEnd_toEndOf="parent"

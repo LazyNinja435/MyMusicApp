@@ -17,6 +17,7 @@ class MediaLibraryBrowserTest {
         val recent = listOf(AutoTrackItem("r1", "Recent Song", "Artist A", "Album A"))
         val favorites = listOf(AutoTrackItem("f1", "Liked Song", "Artist B", "Album B"))
         val recommended = listOf(AutoTrackItem("rec1", "Rec Song", "Artist C", "Album C"))
+        val superMix = listOf(AutoTrackItem("sm1", "Super Mix Song", "Artist S", "Album S"))
         val userPlaylists = listOf(
             AutoCollectionItem("up1", "Gym Mix", "2 songs", songs = recent)
         )
@@ -33,6 +34,7 @@ class MediaLibraryBrowserTest {
             AutoTrackItem("d1", "Offline Track", "Offline Artist", localFilePath = "/tmp/offline.m4a")
         )
 
+        override suspend fun getSuperMix() = superMix
         override suspend fun getRecentlyPlayed() = recent
         override suspend fun getFavorites() = favorites
         override suspend fun getRecommendedSongs() = recommended
@@ -63,7 +65,14 @@ class MediaLibraryBrowserTest {
         assertEquals(listOf("Home", "Playlists", "Albums", "Artists", "Downloads"), topTabs)
 
         val homeChildren = browser.getChildren(MediaLibraryBrowser.TAB_HOME).map { it.mediaMetadata.title.toString() }
-        assertEquals(listOf("Recently Played", "Favorites", "Recommended Songs"), homeChildren)
+        assertEquals(listOf("My Super Mix", "Recently Played", "Favorites", "Recommended Songs"), homeChildren)
+
+        val superMixTracks = browser.getChildren(MediaLibraryBrowser.NODE_SUPER_MIX)
+        assertEquals(1, superMixTracks.size)
+        assertEquals("Super Mix Song", superMixTracks[0].mediaMetadata.title.toString())
+        val (smQueue, smIdx) = browser.resolveQueueForMediaItem(superMixTracks[0])
+        assertEquals(listOf("sm1"), smQueue.map { it.id })
+        assertEquals(0, smIdx)
 
         val playlistFolders = browser.getChildren(MediaLibraryBrowser.TAB_PLAYLISTS).map { it.mediaMetadata.title.toString() }
         assertEquals(listOf("User-Created Playlists", "Imported YouTube Playlists"), playlistFolders)

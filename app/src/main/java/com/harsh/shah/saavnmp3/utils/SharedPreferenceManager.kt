@@ -65,6 +65,9 @@ internal interface KeyValueDao {
     @Query("DELETE FROM key_value WHERE key = :key")
     fun deleteByKey(key: String?)
 
+    @Query("DELETE FROM key_value WHERE key NOT IN (:preservedKeys) AND (key LIKE 'search://%' OR key LIKE 'artistData://%' OR key LIKE 'home_%' OR (key NOT LIKE 'user_%' AND key NOT LIKE '#%' AND key NOT LIKE 'yt_import_%'))")
+    fun clearCacheData(preservedKeys: List<String>): Int
+
     @Query("SELECT * FROM key_value")
     fun getAll(): List<KeyValue>
 }
@@ -72,6 +75,12 @@ internal interface KeyValueDao {
 @Database(entities = [KeyValue::class], version = 1, exportSchema = false)
 internal abstract class AppDatabase : RoomDatabase() {
     abstract fun keyValueDao(): KeyValueDao
+}
+
+enum class SongReaction {
+    NONE,
+    LIKED,
+    DISLIKED
 }
 
 class SharedPreferenceManager private constructor(context: Context) {
@@ -186,10 +195,12 @@ class SharedPreferenceManager private constructor(context: Context) {
     fun getSongResponseById(id: String?): SongResponse? {
         if (id == null) return null
         val json = getJson(id)
-        return if (json.isNullOrEmpty()) null else gson.fromJson(
-            json,
-            SongResponse::class.java
-        )
+        if (json.isNullOrEmpty()) return null
+        return try {
+            gson.fromJson(json, SongResponse::class.java)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun isSongResponseById(id: String?): Boolean {
@@ -206,10 +217,12 @@ class SharedPreferenceManager private constructor(context: Context) {
     fun getAlbumResponseById(id: String?): AlbumSearch? {
         if (id == null) return null
         val json = getJson(id)
-        return if (json.isNullOrEmpty()) null else gson.fromJson(
-            json,
-            AlbumSearch::class.java
-        )
+        if (json.isNullOrEmpty()) return null
+        return try {
+            gson.fromJson(json, AlbumSearch::class.java)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     // playlist response by id
@@ -221,10 +234,12 @@ class SharedPreferenceManager private constructor(context: Context) {
     fun getPlaylistResponseById(id: String?): PlaylistSearch? {
         if (id == null) return null
         val json = getJson(id)
-        return if (json.isNullOrEmpty()) null else gson.fromJson(
-            json,
-            PlaylistSearch::class.java
-        )
+        if (json.isNullOrEmpty()) return null
+        return try {
+            gson.fromJson(json, PlaylistSearch::class.java)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     var trackQuality: String?
@@ -330,7 +345,7 @@ class SharedPreferenceManager private constructor(context: Context) {
         )
     }
 
-    // ---------- Liked Songs ----------
+    // ---------- Liked & Disliked Songs ----------
     fun getLikedSongs(): MutableList<SavedLibraries.Library.Songs> {
         val json = getJson(KEY_LIKED_SONGS)
         if (json.isNullOrEmpty()) return ArrayList()
@@ -348,10 +363,38 @@ class SharedPreferenceManager private constructor(context: Context) {
         return list.any { it.id == id }
     }
 
+    fun getDislikedSongs(): MutableList<SavedLibraries.Library.Songs> {
+        val json = getJson(KEY_DISLIKED_SONGS)
+        if (json.isNullOrEmpty()) return ArrayList()
+        return try {
+            val type = object : com.google.gson.reflect.TypeToken<MutableList<SavedLibraries.Library.Songs>>() {}.type
+            gson.fromJson(json, type) ?: ArrayList()
+        } catch (e: Exception) {
+            ArrayList()
+        }
+    }
+
+    fun getDislikedSongIds(): Set<String> {
+        return getDislikedSongs().mapNotNull { it.id?.takeIf(String::isNotBlank) }.toSet()
+    }
+
+    fun isSongDisliked(id: String?): Boolean {
+        if (id.isNullOrEmpty()) return false
+        return getDislikedSongs().any { it.id == id }
+    }
+
+    fun getSongReaction(id: String?): SongReaction {
+        if (id.isNullOrEmpty()) return SongReaction.NONE
+        if (isSongLiked(id)) return SongReaction.LIKED
+        if (isSongDisliked(id)) return SongReaction.DISLIKED
+        return SongReaction.NONE
+    }
+
     fun toggleLikedSong(song: SavedLibraries.Library.Songs): Boolean {
-        if (song.id.isNullOrEmpty()) return false
+        val songId = song.id
+        if (songId.isNullOrEmpty()) return false
         val list = getLikedSongs()
-        val index = list.indexOfFirst { it.id == song.id }
+        val index = list.indexOfFirst { it.id == songId }
         val nowLiked: Boolean
         if (index >= 0) {
             list.removeAt(index)
@@ -359,10 +402,119 @@ class SharedPreferenceManager private constructor(context: Context) {
         } else {
             list.add(0, song)
             nowLiked = true
+            removeSongFromDislikedInternal(songId)
         }
         putJson(KEY_LIKED_SONGS, gson.toJson(list))
         syncLikedSongsToLibrary(list)
         return nowLiked
+    }
+
+    fun toggleDislikedSong(song: SavedLibraries.Library.Songs): Boolean {
+        val songId = song.id
+        if (songId.isNullOrEmpty()) return false
+        val list = getDislikedSongs()
+        val index = list.indexOfFirst { it.id == songId }
+        val nowDisliked: Boolean
+        if (index >= 0) {
+            list.removeAt(index)
+            nowDisliked = false
+            putJson(KEY_DISLIKED_SONGS, gson.toJson(list))
+            exportLibraryBackupAsync()
+        } else {
+            list.add(0, song)
+            nowDisliked = true
+            putJson(KEY_DISLIKED_SONGS, gson.toJson(list))
+            removeSongFromLikedInternal(songId)
+        }
+        return nowDisliked
+    }
+
+    fun setSongReaction(song: SavedLibraries.Library.Songs, reaction: SongReaction): SongReaction {
+        val songId = song.id
+        if (songId.isNullOrEmpty()) return SongReaction.NONE
+        when (reaction) {
+            SongReaction.LIKED -> {
+                if (!isSongLiked(songId)) {
+                    val liked = getLikedSongs()
+                    liked.add(0, song)
+                    putJson(KEY_LIKED_SONGS, gson.toJson(liked))
+                    syncLikedSongsToLibrary(liked)
+                }
+                removeSongFromDislikedInternal(songId)
+            }
+            SongReaction.DISLIKED -> {
+                if (!isSongDisliked(songId)) {
+                    val disliked = getDislikedSongs()
+                    disliked.add(0, song)
+                    putJson(KEY_DISLIKED_SONGS, gson.toJson(disliked))
+                }
+                removeSongFromLikedInternal(songId)
+            }
+            SongReaction.NONE -> {
+                removeSongFromDislikedInternal(songId)
+                removeSongFromLikedInternal(songId)
+            }
+        }
+        return getSongReaction(songId)
+    }
+
+    private fun removeSongFromDislikedInternal(songId: String) {
+        val disliked = getDislikedSongs()
+        if (disliked.removeAll { it.id == songId }) {
+            putJson(KEY_DISLIKED_SONGS, gson.toJson(disliked))
+            exportLibraryBackupAsync()
+        }
+    }
+
+    private fun removeSongFromLikedInternal(songId: String) {
+        val liked = getLikedSongs()
+        if (liked.removeAll { it.id == songId }) {
+            putJson(KEY_LIKED_SONGS, gson.toJson(liked))
+            syncLikedSongsToLibrary(liked)
+        } else {
+            exportLibraryBackupAsync()
+        }
+    }
+
+    fun getAllLibrarySongs(): List<SavedLibraries.Library.Songs> {
+        val seenIds = LinkedHashSet<String>()
+        val result = ArrayList<SavedLibraries.Library.Songs>()
+        val libs = savedLibrariesData?.lists?.filterNotNull().orEmpty()
+        for (lib in libs) {
+            val libId = lib.id
+            if (libId == "user_liked_songs_library") continue
+
+            val inlineSongs = lib.songs?.filterNotNull().orEmpty()
+            val storedSongs = getSavedLibraryDataById(libId)?.songs?.filterNotNull().orEmpty()
+            val libSongs: List<SavedLibraries.Library.Songs> = when {
+                inlineSongs.isNotEmpty() -> inlineSongs
+                storedSongs.isNotEmpty() -> storedSongs
+                !libId.isNullOrBlank() -> {
+                    val playlistSongs = getPlaylistResponseById(libId)?.data?.songs?.filterNotNull().orEmpty()
+                    val albumSongs = if (playlistSongs.isEmpty()) {
+                        getAlbumResponseById(libId)?.data?.songs?.filterNotNull().orEmpty()
+                    } else emptyList()
+                    (playlistSongs + albumSongs).mapNotNull { s ->
+                        val id = s.id?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                        val artists = s.artists?.primary?.mapNotNull { it?.name() }
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.joinToString(", ")
+                            ?: s.artists?.all?.mapNotNull { it?.name() }?.joinToString(", ")
+                            ?: ""
+                        SavedLibraries.Library.Songs(id, s.name(), artists, s.image?.lastOrNull()?.url ?: "")
+                    }
+                }
+                else -> emptyList()
+            }
+
+            for (s in libSongs) {
+                val id = s.id?.takeIf(String::isNotBlank) ?: continue
+                if (seenIds.add(id)) {
+                    result.add(s)
+                }
+            }
+        }
+        return result
     }
 
     private fun syncLikedSongsToLibrary(likedSongs: List<SavedLibraries.Library.Songs>) {
@@ -514,6 +666,7 @@ class SharedPreferenceManager private constructor(context: Context) {
         val savedLibraries: SavedLibraries? = null,
         val librariesById: Map<String, Library> = emptyMap(),
         val likedSongsJson: String? = null,
+        val dislikedSongsJson: String? = null,
         val youtubeImportedJson: String? = null
     )
 
@@ -541,8 +694,9 @@ class SharedPreferenceManager private constructor(context: Context) {
         return try {
             val saved = savedLibrariesData
             val likedJson = getJson(KEY_LIKED_SONGS)
+            val dislikedJson = getJson(KEY_DISLIKED_SONGS)
             val ytJson = getJson(KEY_YT_IMPORTED_PLAYLISTS)
-            if (saved?.lists.isNullOrEmpty() && likedJson.isNullOrEmpty() && ytJson.isNullOrEmpty()) {
+            if (saved?.lists.isNullOrEmpty() && likedJson.isNullOrEmpty() && dislikedJson.isNullOrEmpty() && ytJson.isNullOrEmpty()) {
                 return null
             }
             val byId = LinkedHashMap<String, Library>()
@@ -555,6 +709,7 @@ class SharedPreferenceManager private constructor(context: Context) {
                 savedLibraries = saved,
                 librariesById = byId,
                 likedSongsJson = likedJson,
+                dislikedSongsJson = dislikedJson,
                 youtubeImportedJson = ytJson
             )
             gson.toJson(payload)
@@ -605,6 +760,10 @@ class SharedPreferenceManager private constructor(context: Context) {
             }
             if (!payload.likedSongsJson.isNullOrBlank() && getJson(KEY_LIKED_SONGS).isNullOrBlank()) {
                 putJson(KEY_LIKED_SONGS, payload.likedSongsJson)
+                restoredAny = true
+            }
+            if (!payload.dislikedSongsJson.isNullOrBlank() && getJson(KEY_DISLIKED_SONGS).isNullOrBlank()) {
+                putJson(KEY_DISLIKED_SONGS, payload.dislikedSongsJson)
                 restoredAny = true
             }
             if (!payload.youtubeImportedJson.isNullOrBlank() && getJson(KEY_YT_IMPORTED_PLAYLISTS).isNullOrBlank()) {
@@ -659,6 +818,44 @@ class SharedPreferenceManager private constructor(context: Context) {
         onComplete?.run()
     }
 
+    internal fun clearCacheDatabaseOnly() {
+        val preservedKeys = buildList {
+            add("saved_libraries")
+            add(KEY_LIKED_SONGS)
+            add(KEY_DISLIKED_SONGS)
+            add(KEY_RECENTLY_PLAYED)
+            add("track_quality")
+            add(KEY_AUTOPLAY)
+            add("home_language_filter")
+            add(KEY_LAST_ARTIST_ID)
+            add(KEY_LAST_ARTIST_NAME)
+            add(KEY_YT_IMPORTED_PLAYLISTS)
+            add(KEY_YT_IMPORT_CHECKPOINT)
+            savedLibrariesData?.lists?.forEach { lib ->
+                lib?.id?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
+        dao.clearCacheData(preservedKeys)
+    }
+
+    fun clearCacheAsync(context: Context, onComplete: Runnable? = null) {
+        Thread {
+            try {
+                clearCacheDatabaseOnly()
+                clearOldPrefsAsync(context, null)
+                runCatching {
+                    com.bumptech.glide.Glide.get(context.applicationContext).clearDiskCache()
+                }
+            } catch (e: Exception) {
+                Log.e("SharedPreferenceManager", "Error clearing cache", e)
+            } finally {
+                onComplete?.let {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post(it)
+                }
+            }
+        }.start()
+    }
+
     companion object {
         // ---------- Singleton and helpers ----------
         private var instance: SharedPreferenceManager? = null
@@ -667,6 +864,7 @@ class SharedPreferenceManager private constructor(context: Context) {
         private const val OLD_PREFS_NAME = "cache"
 
         private const val KEY_LIKED_SONGS = "user_liked_songs"
+        private const val KEY_DISLIKED_SONGS = "user_disliked_songs"
         private const val KEY_RECENTLY_PLAYED = "user_recently_played_songs"
         private const val KEY_AUTOPLAY = "autoplay_recommendations"
         private const val KEY_LAST_ARTIST_ID = "last_played_artist_id"

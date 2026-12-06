@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.text.format.DateUtils
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -16,8 +18,10 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestMultiple
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.bumptech.glide.Glide
 import com.google.android.material.snackbar.Snackbar
 import com.google.gson.Gson
 import com.harsh.shah.saavnmp3.BaseApplicationClass
@@ -37,14 +41,23 @@ import com.harsh.shah.saavnmp3.records.AlbumsSearch
 import com.harsh.shah.saavnmp3.records.ArtistsSearch
 import com.harsh.shah.saavnmp3.records.PlaylistsSearch
 import com.harsh.shah.saavnmp3.records.SongSearch
+import com.harsh.shah.saavnmp3.utils.DynamicPlaylistManager
 import com.harsh.shah.saavnmp3.utils.MiniPlayerHelper
 import com.harsh.shah.saavnmp3.utils.MusicPlayerManager
+import com.harsh.shah.saavnmp3.utils.QueueTrack
+import com.harsh.shah.saavnmp3.utils.RecommendationManager
+import com.harsh.shah.saavnmp3.utils.RecommendationManager.toHomeAlbumItem
 import com.harsh.shah.saavnmp3.utils.SharedPreferenceManager
+import com.harsh.shah.saavnmp3.utils.SuperMixManager
+import com.harsh.shah.saavnmp3.utils.SuperMixResult
 import com.harsh.shah.saavnmp3.utils.ThemeManager
 import com.harsh.shah.saavnmp3.utils.UpdateUtil
 import com.harsh.shah.saavnmp3.utils.attachSnapHelper
+import com.harsh.shah.saavnmp3.utils.toQueueTrack
 import com.yarolegovich.slidingrootnav.SlidingRootNav
 import com.yarolegovich.slidingrootnav.SlidingRootNavBuilder
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import me.everything.android.ui.overscroll.OverScrollDecoratorHelper
 import org.json.JSONException
 import org.json.JSONObject
@@ -58,6 +71,11 @@ class MainActivity : AppCompatActivity() {
     val artists: MutableList<ArtistsSearch.Data.Results?> = ArrayList()
     val albums: MutableList<AlbumItem?> = ArrayList()
     val playlists: MutableList<AlbumItem?> = ArrayList()
+    private var currentRecommendedItems: List<AlbumItem> = emptyList()
+    private var currentSuperMix: SuperMixResult? = null
+    private var homeLoadJob: Job? = null
+    private var superMixJob: Job? = null
+    private var recJob: Job? = null
 
     var networkChangeReceiver: NetworkChangeReceiver =
         NetworkChangeReceiver(object : NetworkStatusListener {
@@ -193,15 +211,13 @@ class MainActivity : AppCompatActivity() {
 
         binding!!.refreshLayout.setOnRefreshListener {
             showShimmerData()
-            showData()
+            showData(forceRefresh = true)
             binding!!.refreshLayout.isRefreshing = false
         }
 
-        MiniPlayerHelper.initMiniPlayer(this)
-
+        setupHomeActionButtons()
         showShimmerData()
-        //showOfflineData()
-        showData()
+        showData(forceRefresh = false)
 
         showSavedLibrariesData()
 
@@ -221,6 +237,66 @@ class MainActivity : AppCompatActivity() {
         }
 
         UpdateUtil.checkForUpdates(this)
+    }
+
+    private fun setupHomeActionButtons() {
+        binding?.superMixCard?.setOnClickListener {
+            startActivity(
+                Intent(this, ListActivity::class.java).putExtra("type", "super_mix")
+            )
+        }
+
+        binding?.superMixRefreshBtn?.setOnClickListener { view ->
+            view.animate().rotationBy(360f).setDuration(450).start()
+            loadSuperMix(forceRefresh = true)
+        }
+
+        binding?.superMixPlayBtn?.setOnClickListener {
+            val cachedOrCurrent = currentSuperMix ?: SuperMixManager.getCachedSuperMix(this)
+            if (cachedOrCurrent != null && cachedOrCurrent.tracks.isNotEmpty()) {
+                val queue = cachedOrCurrent.tracks.map { it.toQueueTrack() }
+                val firstId = MusicPlayerManager.setQueue(queue, 0) ?: return@setOnClickListener
+                startActivity(Intent(this, MusicOverviewActivity::class.java).putExtra("id", firstId))
+            } else {
+                Toast.makeText(this, "Building My Super Mix...", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val built = SuperMixManager.getOrBuildSuperMix(this@MainActivity, forceRefresh = false)
+                    if (isFinishing || isDestroyed) return@launch
+                    bindSuperMixResult(built)
+                    if (built.tracks.isNotEmpty()) {
+                        val queue = built.tracks.map { it.toQueueTrack() }
+                        val firstId = MusicPlayerManager.setQueue(queue, 0) ?: return@launch
+                        startActivity(Intent(this@MainActivity, MusicOverviewActivity::class.java).putExtra("id", firstId))
+                    } else {
+                        Toast.makeText(this@MainActivity, "Could not load tracks right now", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+
+        binding?.recommendedPlayAllBtn?.setOnClickListener {
+            val queue = currentRecommendedItems.mapNotNull { item ->
+                item.id?.takeIf(String::isNotBlank)?.let {
+                    QueueTrack(it, item.albumTitle(), item.albumSubTitle(), item.albumCover)
+                }
+            }
+            if (queue.isNotEmpty()) {
+                val firstId = MusicPlayerManager.setQueue(queue, 0) ?: return@setOnClickListener
+                startActivity(Intent(this, MusicOverviewActivity::class.java).putExtra("id", firstId))
+            }
+        }
+
+        binding?.trendingPlayAllBtn?.setOnClickListener {
+            val queue = songs.mapNotNull { item ->
+                item?.id?.takeIf { it.isNotBlank() && item.albumTitle() != "<shimmer>" }?.let {
+                    QueueTrack(it, item.albumTitle(), item.albumSubTitle(), item.albumCover)
+                }
+            }
+            if (queue.isNotEmpty()) {
+                val firstId = MusicPlayerManager.setQueue(queue, 0) ?: return@setOnClickListener
+                startActivity(Intent(this, MusicOverviewActivity::class.java).putExtra("id", firstId))
+            }
+        }
     }
 
     private fun setupLanguageFilterChips() {
@@ -262,7 +338,7 @@ class MainActivity : AppCompatActivity() {
             if (selectedLang != prefManager.homeLanguageFilter) {
                 prefManager.homeLanguageFilter = selectedLang
                 showShimmerData()
-                showData()
+                showData(forceRefresh = false)
             }
         }
     }
@@ -365,7 +441,19 @@ class MainActivity : AppCompatActivity() {
         NetworkChangeReceiver.registerReceiver(this, networkChangeReceiver)
         showSavedLibrariesData()
         showRecentlyPlayedData()
-        showRecommendedData()
+        loadSuperMix(forceRefresh = false)
+        loadRecommendedData(forceRefresh = false)
+
+        val prefManager = SharedPreferenceManager.getInstance(this)
+        val selectedLang = prefManager.homeLanguageFilter
+        if (DynamicPlaylistManager.isLanguageExpired(this, selectedLang)) {
+            val allowExplicit = SettingsActivity.SettingsSharedPrefManager(this).explicit
+            lifecycleScope.launch {
+                loadDynamicPopularPlaylists(selectedLang, allowExplicit, forceRefresh = false)
+                loadTrendingSongs(selectedLang, allowExplicit, forceRefresh = false)
+            }
+        }
+
         MiniPlayerHelper.onActivityResume(this)
         val config = ThemeManager.getThemeConfig(this)
         if (currentThemeConfig != null && currentThemeConfig != config) {
@@ -398,87 +486,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        MusicPlayerManager.cancelNotification()
         super.onDestroy()
     }
 
-    private fun showData() {
+    private fun showData(forceRefresh: Boolean = false) {
         songs.clear()
         artists.clear()
         albums.clear()
         playlists.clear()
         showRecentlyPlayedData()
-        showRecommendedData()
+
+        loadSuperMix(forceRefresh)
+        loadRecommendedData(forceRefresh)
 
         val selectedLang = SharedPreferenceManager.getInstance(this).homeLanguageFilter
-        val songSeeds: List<String>
-        val artistSeeds: List<String>
-        val albumSeeds: List<String>
-        val playlistSeeds: List<String>
+        val allowExplicit = SettingsActivity.SettingsSharedPrefManager(this).explicit
 
-        if (selectedLang.equals("All", ignoreCase = true)) {
-            songSeeds = listOf("2025","2026","Hits", "Latest", "Romantic", "Chill", "Lo-Fi", "Dance", "Hindi", "Sad", "Love", "Workout", " ")
-            artistSeeds = listOf(" ")
-            albumSeeds = listOf("2025","2026","Hits", "Latest", "New", "Sad", "Lo-Fi", "Romantic", "Rock", "Pop", "Classic", "Party", " ")
-            playlistSeeds = listOf("2025","2026","Hits", "Latest", "Trending", "Party", "Devotional", "Chill", "Love", "Sad", "Top", "Classic", " ")
-        } else {
-            songSeeds = listOf("$selectedLang Hits", "$selectedLang 2026", "$selectedLang Latest", "$selectedLang Romantic", "$selectedLang Top", selectedLang)
-            artistSeeds = listOf(selectedLang)
-            albumSeeds = listOf("$selectedLang Hits", "$selectedLang 2026", "$selectedLang Latest", selectedLang)
-            playlistSeeds = listOf("$selectedLang Hits", "Best of $selectedLang", "$selectedLang Top 50", selectedLang)
+        binding?.trendingSectionTitle?.text =
+            if (selectedLang.equals("All", ignoreCase = true)) "Trending Now" else "Trending in $selectedLang"
+        binding?.trendingSectionSubtitle?.text = "Top charts • Updated regularly"
+        binding?.playlistsSectionTitle?.text =
+            if (selectedLang.equals("All", ignoreCase = true)) "Popular Playlists" else "Popular $selectedLang Playlists"
+
+        homeLoadJob?.cancel()
+        homeLoadJob = lifecycleScope.launch {
+            launch { loadTrendingSongs(selectedLang, allowExplicit, forceRefresh) }
+            launch { loadDynamicPopularPlaylists(selectedLang, allowExplicit, forceRefresh) }
         }
-        
-        val songQuery = songSeeds.random()
+
+        val artistSeeds = if (selectedLang.equals("All", ignoreCase = true)) listOf(" ") else listOf(selectedLang)
+        val albumSeeds = if (selectedLang.equals("All", ignoreCase = true)) {
+            listOf("2025", "2026", "Hits", "Latest", "New", "Romantic", "Pop", "Party", " ")
+        } else {
+            listOf("$selectedLang Hits", "$selectedLang 2026", "$selectedLang Latest", selectedLang)
+        }
         val artistQuery = artistSeeds.random()
         val albumQuery = albumSeeds.random()
-        val playlistQuery = playlistSeeds.random()
 
         val apiManager = ApiManager(this)
-
-        apiManager.searchSongs(songQuery, 0, 15, object : RequestNetwork.RequestListener {
-            override fun onResponse(
-                tag: String?,
-                response: String?,
-                responseHeaders: HashMap<String?, Any?>?
-            ) {
-                val songSearch = Gson().fromJson(response, SongSearch::class.java)
-                Log.i(TAG, "onResponse: $response")
-                if (songSearch.success) {
-                    val resultsList = songSearch.data?.results ?: emptyList()
-                    for (results in resultsList) {
-                        if (results == null) continue
-                        val imageList = results.image
-                        val imageUrl =
-                            if (!imageList.isNullOrEmpty()) imageList[imageList.size - 1]?.url
-                                ?: "" else ""
-                        songs.add(
-                            AlbumItem(
-                                results.name(), results.language + " " + results.year,
-                                imageUrl, results.id
-                            )
-                        )
-                    }
-                    val adapter = ActivityMainPopularSongs(songs)
-                    binding!!.popularSongsRecyclerView.setAdapter(adapter)
-                    adapter.notifyDataSetChanged()
-                    BaseApplicationClass.sharedPreferenceManager?.homeSongsRecommended = songSearch
-                } else {
-                    try {
-                        showOfflineData()
-                        Toast.makeText(
-                            this@MainActivity, JSONObject(response.toString()).getString("message"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } catch (e: JSONException) {
-                        Log.e(TAG, "onResponse: ", e)
-                    }
-                }
-            }
-
-            override fun onErrorResponse(tag: String?, message: String?) {
-                showOfflineData()
-            }
-        })
 
         apiManager.searchArtists(artistQuery, 0, 15, object : RequestNetwork.RequestListener {
             override fun onResponse(
@@ -486,10 +531,12 @@ class MainActivity : AppCompatActivity() {
                 response: String?,
                 responseHeaders: HashMap<String?, Any?>?
             ) {
-                val artistSearch =
+                if (isFinishing || isDestroyed || binding == null) return
+                val artistSearch = runCatching {
                     Gson().fromJson(response, ArtistsSearch::class.java)
-                Log.i(TAG, "onResponse: $response")
-                if (artistSearch.success) {
+                }.getOrNull()
+                if (artistSearch?.success == true) {
+                    artists.clear()
                     val resultsList = artistSearch.data?.results ?: emptyList()
                     for (results in resultsList) {
                         artists.add(results)
@@ -497,23 +544,14 @@ class MainActivity : AppCompatActivity() {
                     val adapter = ActivityMainArtistsItemAdapter(artists)
                     binding!!.popularArtistsRecyclerView.setAdapter(adapter)
                     adapter.notifyDataSetChanged()
-                    BaseApplicationClass.sharedPreferenceManager?.homeArtistsRecommended =
-                        artistSearch
+                    BaseApplicationClass.sharedPreferenceManager?.homeArtistsRecommended = artistSearch
                 } else {
-                    try {
-                        showOfflineData()
-                        Toast.makeText(
-                            this@MainActivity, JSONObject(response.toString()).getString("message"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } catch (e: JSONException) {
-                        Log.e(TAG, "onResponse: ", e)
-                    }
+                    loadOfflineArtistsOnly()
                 }
             }
 
             override fun onErrorResponse(tag: String?, message: String?) {
-                showOfflineData()
+                loadOfflineArtistsOnly()
             }
         })
 
@@ -523,16 +561,18 @@ class MainActivity : AppCompatActivity() {
                 response: String?,
                 responseHeaders: HashMap<String?, Any?>?
             ) {
-                val albumsSearch = Gson().fromJson(response, AlbumsSearch::class.java)
-                Log.i(TAG, "onResponse: $response")
-                if (albumsSearch.success) {
+                if (isFinishing || isDestroyed || binding == null) return
+                val albumsSearch = runCatching {
+                    Gson().fromJson(response, AlbumsSearch::class.java)
+                }.getOrNull()
+                if (albumsSearch?.success == true) {
+                    albums.clear()
                     val resultsList = albumsSearch.data?.results ?: emptyList()
                     for (results in resultsList) {
                         if (results == null) continue
                         val imageList = results.image
                         val imageUrl =
-                            if (!imageList.isNullOrEmpty()) imageList[imageList.size - 1]?.url
-                                ?: "" else ""
+                            if (!imageList.isNullOrEmpty()) imageList[imageList.size - 1]?.url ?: "" else ""
                         albums.add(
                             AlbumItem(
                                 results.name(), results.language + " " + results.year,
@@ -543,75 +583,128 @@ class MainActivity : AppCompatActivity() {
                     val adapter = ActivityMainAlbumItemAdapter(albums)
                     binding!!.popularAlbumsRecyclerView.setAdapter(adapter)
                     adapter.notifyDataSetChanged()
-                    BaseApplicationClass.sharedPreferenceManager?.homeAlbumsRecommended =
-                        albumsSearch
+                    BaseApplicationClass.sharedPreferenceManager?.homeAlbumsRecommended = albumsSearch
                 } else {
-                    try {
-                        Toast.makeText(
-                            this@MainActivity, JSONObject(response.toString()).getString("message"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        showOfflineData()
-                    } catch (e: JSONException) {
-                        Log.e(TAG, "onResponse: ", e)
-                    }
+                    loadOfflineAlbumsOnly()
                 }
             }
 
             override fun onErrorResponse(tag: String?, message: String?) {
-                showOfflineData()
+                loadOfflineAlbumsOnly()
             }
         })
+    }
 
-        apiManager.searchPlaylists(
-            playlistQuery, null, null,
-            object : RequestNetwork.RequestListener {
-                override fun onResponse(
-                    tag: String?,
-                    response: String?,
-                    responseHeaders: HashMap<String?, Any?>?
-                ) {
-                    val playlistsSearch =
-                        Gson().fromJson(response, PlaylistsSearch::class.java)
-                    Log.i(TAG, "onResponse: $response")
-                    if (playlistsSearch.success) {
-                        val resultsList = playlistsSearch.data?.results ?: emptyList()
-                        for (results in resultsList) {
-                            if (results == null) continue
-                            val imageList = results.image
-                            val imageUrl =
-                                if (!imageList.isNullOrEmpty()) imageList[imageList.size - 1]?.url
-                                    ?: "" else ""
-                            playlists.add(
-                                AlbumItem(
-                                    results.name(), "",
-                                    imageUrl, results.id
-                                )
-                            )
-                        }
-                        val adapter = ActivityMainPlaylistAdapter(playlists)
-                        binding!!.playlistRecyclerView.setAdapter(adapter)
-                        adapter.notifyDataSetChanged()
-                        BaseApplicationClass.sharedPreferenceManager?.homePlaylistRecommended =
-                            playlistsSearch
-                    } else {
-                        try {
-                            Toast.makeText(
-                                this@MainActivity,
-                                JSONObject(response.toString()).getString("message"),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            showOfflineData()
-                        } catch (e: JSONException) {
-                            Log.e(TAG, "onResponse: ", e)
-                        }
-                    }
-                }
+    private fun loadSuperMix(forceRefresh: Boolean) {
+        if (!forceRefresh) {
+            SuperMixManager.getCachedSuperMix(this)?.let { cached ->
+                if (cached.tracks.isNotEmpty()) bindSuperMixResult(cached)
+            }
+        } else {
+            binding?.superMixSubtitle?.text = "Refreshing your mix..."
+        }
+        superMixJob?.cancel()
+        superMixJob = lifecycleScope.launch {
+            val result = runCatching {
+                SuperMixManager.getOrBuildSuperMix(this@MainActivity, forceRefresh)
+            }.getOrNull()
+            if (isFinishing || isDestroyed || binding == null) return@launch
+            if (result != null) {
+                bindSuperMixResult(result)
+            } else if (currentSuperMix == null) {
+                binding?.superMixSubtitle?.text = "Tap to explore personalized mixes"
+            }
+        }
+    }
 
-                override fun onErrorResponse(tag: String?, message: String?) {
-                    showOfflineData()
-                }
-            })
+    private fun bindSuperMixResult(result: SuperMixResult) {
+        val currentBinding = binding ?: return
+        currentSuperMix = result
+        currentBinding.superMixTitle?.text = result.title
+        currentBinding.superMixSubtitle?.text = result.subtitle
+        val artViews: List<ImageView> = listOfNotNull(
+            currentBinding.superMixArt1,
+            currentBinding.superMixArt2,
+            currentBinding.superMixArt3,
+            currentBinding.superMixArt4
+        )
+        val covers = result.coverUrls
+        artViews.forEachIndexed { idx, imageView ->
+            val url = if (covers.isNotEmpty()) covers[idx % covers.size] else ""
+            if (url.isNotBlank()) {
+                Glide.with(imageView)
+                    .load(url)
+                    .placeholder(R.drawable.baseline_album_24)
+                    .error(R.drawable.baseline_album_24)
+                    .into(imageView)
+            } else {
+                imageView.setImageResource(R.drawable.baseline_album_24)
+            }
+        }
+    }
+
+    private suspend fun loadTrendingSongs(
+        selectedLang: String,
+        allowExplicit: Boolean,
+        forceRefresh: Boolean
+    ) {
+        val fetched = runCatching {
+            RecommendationManager.fetchTrendingSongsForLanguage(
+                context = this@MainActivity,
+                language = selectedLang,
+                allowExplicit = allowExplicit,
+                forceRefresh = forceRefresh
+            )
+        }.getOrElse { emptyList() }
+        if (isFinishing || isDestroyed || binding == null) return
+
+        if (fetched.isNotEmpty()) {
+            songs.clear()
+            fetched.forEach { song -> songs.add(song.toHomeAlbumItem()) }
+            val adapter = ActivityMainPopularSongs(songs)
+            binding!!.popularSongsRecyclerView.setAdapter(adapter)
+            adapter.notifyDataSetChanged()
+        } else {
+            loadOfflineSongsOnly()
+        }
+    }
+
+    private suspend fun loadDynamicPopularPlaylists(
+        selectedLang: String,
+        allowExplicit: Boolean,
+        forceRefresh: Boolean
+    ) {
+        val (results, updatedAt) = runCatching {
+            DynamicPlaylistManager.getPopularPlaylistsForLanguage(
+                context = this@MainActivity,
+                language = selectedLang,
+                allowExplicit = allowExplicit,
+                forceRefresh = forceRefresh
+            )
+        }.getOrElse { emptyList<PlaylistsSearch.Data.Results>() to 0L }
+        if (isFinishing || isDestroyed || binding == null) return
+
+        if (results.isNotEmpty()) {
+            playlists.clear()
+            for (item in results) {
+                val imageUrl = item.image?.lastOrNull()?.url.orEmpty()
+                playlists.add(AlbumItem(item.name(), "", imageUrl, item.id))
+            }
+            val adapter = ActivityMainPlaylistAdapter(playlists)
+            binding!!.playlistRecyclerView.setAdapter(adapter)
+            adapter.notifyDataSetChanged()
+
+            if (updatedAt > 0L) {
+                val rel = DateUtils.getRelativeTimeSpanString(
+                    updatedAt,
+                    System.currentTimeMillis(),
+                    DateUtils.MINUTE_IN_MILLIS
+                )
+                binding?.playlistsSectionSubtitle?.text = "Updated $rel • Refreshes every 6h"
+            }
+        } else {
+            loadOfflinePlaylistsOnly()
+        }
     }
 
     private fun showShimmerData() {
@@ -656,55 +749,63 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showRecommendedData() {
-        com.harsh.shah.saavnmp3.utils.RecommendationManager.getHomePersonalizedRecommendations(this) { title, subtitle, items ->
-            if (isFinishing || isDestroyed) return@getHomePersonalizedRecommendations
-            if (items.isNotEmpty()) {
+    private fun loadRecommendedData(forceRefresh: Boolean) {
+        recJob?.cancel()
+        recJob = lifecycleScope.launch {
+            val result = runCatching {
+                RecommendationManager.getDynamicHomeRecommendations(this@MainActivity, forceRefresh)
+            }.getOrNull()
+            if (isFinishing || isDestroyed || binding == null) return@launch
+
+            if (result != null && result.items.isNotEmpty()) {
+                currentRecommendedItems = result.items
                 binding?.recommendedForYouSection?.visibility = View.VISIBLE
-                binding?.recommendedSectionTitle?.text = title
-                binding?.recommendedSectionSubtitle?.text = subtitle
-                binding?.recommendedRecyclerView?.adapter = ActivityMainPopularSongs(items.toMutableList())
-            } else {
+                binding?.recommendedSectionTitle?.text = result.title
+                binding?.recommendedSectionSubtitle?.text = result.subtitle
+                binding?.recommendedRecyclerView?.adapter = ActivityMainPopularSongs(result.items.toMutableList())
+            } else if (currentRecommendedItems.isEmpty()) {
                 binding?.recommendedForYouSection?.visibility = View.GONE
             }
         }
     }
 
-    private fun showOfflineData() {
+    private fun loadOfflineSongsOnly() {
         val prefManager = BaseApplicationClass.sharedPreferenceManager ?: return
+        val dislikedIds = SharedPreferenceManager.getInstance(this).getDislikedSongIds()
         val songSearch: SongSearch? = prefManager.homeSongsRecommended
         if (songSearch != null) {
+            songs.clear()
             val resultsList = songSearch.data?.results ?: emptyList()
             for (results in resultsList) {
-                if (results == null) continue
-                val imageList = results.image
-                val imageUrl =
-                    if (!imageList.isNullOrEmpty()) imageList[imageList.size - 1]?.url ?: "" else ""
-                songs.add(
-                    AlbumItem(
-                        results.name(), results.language + " " + results.year,
-                        imageUrl, results.id
-                    )
-                )
+                if (results == null || results.id in dislikedIds) continue
+                songs.add(results.toHomeAlbumItem())
             }
             val adapter = ActivityMainPopularSongs(songs)
-            binding!!.popularSongsRecyclerView.setAdapter(adapter)
+            binding?.popularSongsRecyclerView?.setAdapter(adapter)
             adapter.notifyDataSetChanged()
         }
+    }
 
+    private fun loadOfflineArtistsOnly() {
+        val prefManager = BaseApplicationClass.sharedPreferenceManager ?: return
         val artistsSearch: ArtistsSearch? = prefManager.homeArtistsRecommended
         if (artistsSearch != null) {
+            artists.clear()
             val resultsList = artistsSearch.data?.results ?: emptyList()
             for (results in resultsList) {
                 artists.add(results)
             }
             val adapter = ActivityMainArtistsItemAdapter(artists)
-            binding!!.popularArtistsRecyclerView.setAdapter(adapter)
+            binding?.popularArtistsRecyclerView?.setAdapter(adapter)
             adapter.notifyDataSetChanged()
         }
+    }
 
+    private fun loadOfflineAlbumsOnly() {
+        val prefManager = BaseApplicationClass.sharedPreferenceManager ?: return
         val albumsSearch: AlbumsSearch? = prefManager.homeAlbumsRecommended
         if (albumsSearch != null) {
+            albums.clear()
             val resultsList = albumsSearch.data?.results ?: emptyList()
             for (results in resultsList) {
                 if (results == null) continue
@@ -719,29 +820,38 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             val adapter = ActivityMainAlbumItemAdapter(albums)
-            binding!!.popularAlbumsRecyclerView.setAdapter(adapter)
+            binding?.popularAlbumsRecyclerView?.setAdapter(adapter)
             adapter.notifyDataSetChanged()
         }
+    }
 
+    private fun loadOfflinePlaylistsOnly() {
+        val prefManager = BaseApplicationClass.sharedPreferenceManager ?: return
         val playlistsSearch: PlaylistsSearch? = prefManager.homePlaylistRecommended
         if (playlistsSearch != null) {
+            playlists.clear()
             val resultsList = playlistsSearch.data?.results ?: emptyList()
             for (results in resultsList) {
                 if (results == null) continue
                 val imageList = results.image
                 val imageUrl =
                     if (!imageList.isNullOrEmpty()) imageList[imageList.size - 1]?.url ?: "" else ""
-                playlists.add(
-                    AlbumItem(
-                        results.name(), "", imageUrl,
-                        results.id
-                    )
-                )
+                playlists.add(AlbumItem(results.name(), "", imageUrl, results.id))
             }
             val adapter = ActivityMainPlaylistAdapter(playlists)
-            binding!!.playlistRecyclerView.setAdapter(adapter)
+            binding?.playlistRecyclerView?.setAdapter(adapter)
             adapter.notifyDataSetChanged()
         }
+    }
+
+    private fun showOfflineData() {
+        SuperMixManager.getCachedSuperMix(this)?.let { cached ->
+            if (cached.tracks.isNotEmpty()) bindSuperMixResult(cached)
+        }
+        loadOfflineSongsOnly()
+        loadOfflineArtistsOnly()
+        loadOfflineAlbumsOnly()
+        loadOfflinePlaylistsOnly()
     }
 
     fun openSearch(view: View?) {

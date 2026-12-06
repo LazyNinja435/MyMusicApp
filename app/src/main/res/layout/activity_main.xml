@@ -264,6 +264,205 @@
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
 
+                <!-- My Super Mix Hero Card Section (YTM-style) -->
+                <LinearLayout
+                    android:id="@+id/super_mix_section"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="@dimen/_12sdp"
+                    android:paddingTop="@dimen/_10sdp"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/language_scroll_view">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/super_mix_card"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
+                        app:cardBackgroundColor="@color/surfaceContainerHigh"
+                        app:cardCornerRadius="20dp"
+                        app:cardElevation="0dp"
+                        app:strokeWidth="0dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:padding="@dimen/_10sdp">
+
+                            <!-- 2x2 Artwork Mosaic -->
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="@dimen/_64sdp"
+                                android:layout_height="@dimen/_64sdp"
+                                app:cardBackgroundColor="@color/surfaceContainerHighest"
+                                app:cardCornerRadius="14dp"
+                                app:cardElevation="2dp"
+                                app:strokeWidth="0dp">
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:orientation="vertical">
+
+                                    <LinearLayout
+                                        android:layout_width="match_parent"
+                                        android:layout_height="0dp"
+                                        android:layout_weight="1"
+                                        android:orientation="horizontal">
+
+                                        <ImageView
+                                            android:id="@+id/super_mix_art_1"
+                                            android:layout_width="0dp"
+                                            android:layout_height="match_parent"
+                                            android:layout_weight="1"
+                                            android:contentDescription="Super Mix Cover 1"
+                                            android:scaleType="centerCrop"
+                                            android:src="@drawable/baseline_album_24" />
+
+                                        <ImageView
+                                            android:id="@+id/super_mix_art_2"
+                                            android:layout_width="0dp"
+                                            android:layout_height="match_parent"
+                                            android:layout_weight="1"
+                                            android:contentDescription="Super Mix Cover 2"
+                                            android:scaleType="centerCrop"
+                                            android:src="@drawable/baseline_album_24" />
+
+                                    </LinearLayout>
+
+                                    <LinearLayout
+                                        android:layout_width="match_parent"
+                                        android:layout_height="0dp"
+                                        android:layout_weight="1"
+                                        android:orientation="horizontal">
+
+                                        <ImageView
+                                            android:id="@+id/super_mix_art_3"
+                                            android:layout_width="0dp"
+                                            android:layout_height="match_parent"
+                                            android:layout_weight="1"
+                                            android:contentDescription="Super Mix Cover 3"
+                                            android:scaleType="centerCrop"
+                                            android:src="@drawable/baseline_album_24" />
+
+                                        <ImageView
+                                            android:id="@+id/super_mix_art_4"
+                                            android:layout_width="0dp"
+                                            android:layout_height="match_parent"
+                                            android:layout_weight="1"
+                                            android:contentDescription="Super Mix Cover 4"
+                                            android:scaleType="centerCrop"
+                                            android:src="@drawable/baseline_album_24" />
+
+                                    </LinearLayout>
+
+                                </LinearLayout>
+
+                            </com.google.android.material.card.MaterialCardView>
+
+                            <!-- Super Mix Text Info -->
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginHorizontal="@dimen/_10sdp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/avenir_next_bold"
+                                    android:includeFontPadding="false"
+                                    android:text="PERSONALIZED MIX"
+                                    android:textColor="?attr/colorPrimary"
+                                    android:textSize="@dimen/_8ssp" />
+
+                                <TextView
+                                    android:id="@+id/super_mix_title"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:ellipsize="end"
+                                    android:fontFamily="@font/avenir_next_bold"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="1"
+                                    android:text="My Super Mix"
+                                    android:textColor="@color/textMain"
+                                    android:textSize="@dimen/_15ssp" />
+
+                                <TextView
+                                    android:id="@+id/super_mix_subtitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="3dp"
+                                    android:ellipsize="end"
+                                    android:fontFamily="@font/avenir_next_regular"
+                                    android:includeFontPadding="false"
+                                    android:maxLines="2"
+                                    android:text="Curating your mix based on likes &amp; playlists..."
+                                    android:textColor="@color/textSec"
+                                    android:textSize="@dimen/_10ssp" />
+
+                            </LinearLayout>
+
+                            <!-- Refresh Mix Button -->
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="@dimen/_30sdp"
+                                android:layout_height="@dimen/_30sdp"
+                                android:layout_marginEnd="@dimen/_6sdp"
+                                app:cardBackgroundColor="@color/surfaceContainerHighest"
+                                app:cardCornerRadius="999dp"
+                                app:cardElevation="0dp"
+                                app:strokeWidth="0dp">
+
+                                <ImageView
+                                    android:id="@+id/super_mix_refresh_btn"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:clickable="true"
+                                    android:contentDescription="Refresh My Super Mix"
+                                    android:focusable="true"
+                                    android:padding="@dimen/_6sdp"
+                                    android:src="@drawable/ic_refresh_24"
+                                    app:tint="@color/textMain" />
+
+                            </com.google.android.material.card.MaterialCardView>
+
+                            <!-- Play Mix FAB -->
+                            <com.google.android.material.card.MaterialCardView
+                                android:id="@+id/super_mix_play_btn"
+                                android:layout_width="@dimen/_38sdp"
+                                android:layout_height="@dimen/_38sdp"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:foreground="?attr/selectableItemBackground"
+                                android:contentDescription="Play My Super Mix"
+                                app:cardBackgroundColor="?attr/colorPrimary"
+                                app:cardCornerRadius="999dp"
+                                app:cardElevation="2dp"
+                                app:strokeWidth="0dp">
+
+                                <ImageView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:padding="@dimen/_8sdp"
+                                    android:src="@drawable/play_arrow_24px"
+                                    app:tint="?attr/colorOnPrimary" />
+
+                            </com.google.android.material.card.MaterialCardView>
+
+                        </LinearLayout>
+
+                    </com.google.android.material.card.MaterialCardView>
+
+                </LinearLayout>
+
                 <!-- Recently Played Section -->
                 <LinearLayout
                     android:id="@+id/recently_played_section"
@@ -273,7 +472,7 @@
                     android:paddingTop="@dimen/_12sdp"
                     android:visibility="gone"
                     app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toBottomOf="@id/language_scroll_view">
+                    app:layout_constraintTop_toBottomOf="@id/super_mix_section">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -346,9 +545,25 @@
                                 android:layout_weight="1"
                                 android:fontFamily="@font/avenir_next_bold"
                                 android:includeFontPadding="false"
-                                android:text="Recommended For You"
+                                android:text="Quick Picks For You"
                                 android:textColor="@color/textMain"
                                 android:textSize="@dimen/_16ssp" />
+
+                            <TextView
+                                android:id="@+id/recommended_play_all_btn"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="@dimen/_8sdp"
+                                android:background="@drawable/outline_button_background"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:fontFamily="@font/avenir_next_bold"
+                                android:includeFontPadding="false"
+                                android:paddingHorizontal="@dimen/_10sdp"
+                                android:paddingVertical="@dimen/_4sdp"
+                                android:text="Play all"
+                                android:textColor="@color/textMain"
+                                android:textSize="@dimen/_10ssp" />
 
                             <ImageView
                                 android:layout_width="@dimen/_18sdp"
@@ -366,7 +581,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="@font/avenir_next_regular"
                             android:includeFontPadding="false"
-                            android:text="Based on your recent listening"
+                            android:text="Based on your likes &amp; playlists"
                             android:textColor="@color/textSec"
                             android:textSize="@dimen/_10ssp" />
 
@@ -386,7 +601,7 @@
 
                 </LinearLayout>
 
-                <!-- Popular Songs Section -->
+                <!-- Trending Songs Section -->
                 <LinearLayout
                     android:id="@+id/__popular_songs_section"
                     android:layout_width="match_parent"
@@ -396,16 +611,59 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toBottomOf="@id/recommended_for_you_section">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/_12sdp"
                         android:layout_marginBottom="@dimen/_8sdp"
-                        android:fontFamily="@font/avenir_next_bold"
-                        android:includeFontPadding="false"
-                        android:text="Popular Songs"
-                        android:textColor="@color/textMain"
-                        android:textSize="@dimen/_16ssp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/_12sdp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/trending_section_title"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="@font/avenir_next_bold"
+                                android:includeFontPadding="false"
+                                android:text="Trending Now"
+                                android:textColor="@color/textMain"
+                                android:textSize="@dimen/_16ssp" />
+
+                            <TextView
+                                android:id="@+id/trending_section_subtitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:fontFamily="@font/avenir_next_regular"
+                                android:includeFontPadding="false"
+                                android:text="Top charts • Updated regularly"
+                                android:textColor="@color/textSec"
+                                android:textSize="@dimen/_10ssp" />
+
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/trending_play_all_btn"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/outline_button_background"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:fontFamily="@font/avenir_next_bold"
+                            android:includeFontPadding="false"
+                            android:paddingHorizontal="@dimen/_10sdp"
+                            android:paddingVertical="@dimen/_4sdp"
+                            android:text="Play all"
+                            android:textColor="@color/textMain"
+                            android:textSize="@dimen/_10ssp" />
+
+                    </LinearLayout>
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/popular_songs_recycler_view"
@@ -537,16 +795,35 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toBottomOf="@id/saved_libraries_section">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="@dimen/_2sdp"
                         android:layout_marginBottom="@dimen/_8sdp"
-                        android:fontFamily="@font/avenir_next_bold"
-                        android:includeFontPadding="false"
-                        android:text="Popular Playlists"
-                        android:textColor="@color/textMain"
-                        android:textSize="@dimen/_16ssp" />
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/playlists_section_title"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/avenir_next_bold"
+                            android:includeFontPadding="false"
+                            android:text="Popular Playlists"
+                            android:textColor="@color/textMain"
+                            android:textSize="@dimen/_16ssp" />
+
+                        <TextView
+                            android:id="@+id/playlists_section_subtitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="@font/avenir_next_regular"
+                            android:includeFontPadding="false"
+                            android:text="Updated regularly"
+                            android:textColor="@color/textSec"
+                            android:textSize="@dimen/_10ssp" />
+
+                    </LinearLayout>
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/playlist_recycler_view"

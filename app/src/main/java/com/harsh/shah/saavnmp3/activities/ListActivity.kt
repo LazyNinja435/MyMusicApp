@@ -40,7 +40,12 @@ import com.harsh.shah.saavnmp3.utils.ThemeManager
 import com.harsh.shah.saavnmp3.utils.TrackDownloader
 import com.harsh.shah.saavnmp3.utils.attachSnapHelper
 import com.harsh.shah.saavnmp3.utils.customview.BottomSheetItemView
+import androidx.lifecycle.lifecycleScope
 import com.bumptech.glide.Glide
+import com.harsh.shah.saavnmp3.utils.SuperMixEngine
+import com.harsh.shah.saavnmp3.utils.SuperMixManager
+import com.harsh.shah.saavnmp3.utils.toLibrarySong
+import kotlinx.coroutines.launch
 
 class ListActivity : AppCompatActivity() {
     var binding: ActivityListBinding? = null
@@ -136,6 +141,8 @@ class ListActivity : AppCompatActivity() {
                 .getBoolean("createdByUser", false)
         ) {
             onUserCreatedFetch()
+        } else if (intent.extras?.getString("type", "") == "super_mix") {
+            loadSuperMix(forceRefresh = false)
         }
         MiniPlayerHelper.onActivityResume(this)
     }
@@ -146,6 +153,19 @@ class ListActivity : AppCompatActivity() {
     }
 
     private fun onMoreIconClicked() {
+        if (isSuperMix) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("My Super Mix")
+                .setItems(arrayOf("Refresh My Super Mix", "Download Mix")) { _, which ->
+                    when (which) {
+                        0 -> loadSuperMix(forceRefresh = true)
+                        1 -> startDownloadCurrentCollection()
+                    }
+                }
+                .show()
+            return
+        }
+
         if (albumItem == null) return
 
         if (isUserCreated) {
@@ -331,9 +351,16 @@ class ListActivity : AppCompatActivity() {
 
     private var albumItem: AlbumItem? = null
     private var isAlbum = false
+    private var isSuperMix = false
+    private var superMixJob: kotlinx.coroutines.Job? = null
 
     private fun showData() {
         if (intent.extras == null) return
+        if (intent.extras!!.getString("type", "") == "super_mix") {
+            loadSuperMix(forceRefresh = false)
+            return
+        }
+
         albumItem = Gson().fromJson(
             intent.extras!!.getString("data"),
             AlbumItem::class.java
@@ -451,6 +478,71 @@ class ListActivity : AppCompatActivity() {
     }
 
     private var isUserCreated = false
+
+    private fun loadSuperMix(forceRefresh: Boolean = false) {
+        if (!forceRefresh && superMixJob?.isActive == true) return
+        isSuperMix = true
+        binding!!.shareIcon.visibility = View.INVISIBLE
+        binding!!.addToLibrary.visibility = View.INVISIBLE
+        binding!!.addMoreSongs.visibility = View.GONE
+        binding!!.albumTitle.text = "My Super Mix"
+        binding!!.albumSubTitle.text = "Personalizing your mix..."
+        if (forceRefresh || loadedSongs.isEmpty()) {
+            showShimmerData()
+        }
+
+        superMixJob?.cancel()
+        superMixJob = lifecycleScope.launch {
+            val result = SuperMixManager.getOrBuildSuperMix(this@ListActivity, forceRefresh)
+            if (isFinishing || isDestroyed || binding == null) return@launch
+
+            val coverUrl = result.coverUrls.firstOrNull().orEmpty()
+            albumItem = AlbumItem(result.title, result.subtitle, coverUrl, result.id)
+            binding!!.albumTitle.text = result.title
+            binding!!.albumSubTitle.text = result.subtitle
+            if (coverUrl.isNotEmpty()) {
+                Glide.with(binding!!.albumCover)
+                    .load(coverUrl)
+                    .placeholder(R.drawable.baseline_album_24)
+                    .error(R.drawable.baseline_album_24)
+                    .into(binding!!.albumCover)
+            } else {
+                binding!!.albumCover.setImageResource(R.drawable.baseline_album_24)
+            }
+
+            loadedSongs.clear()
+            result.tracks.forEach { t ->
+                loadedSongs.add(
+                    Song(
+                        id = t.id,
+                        name = t.title,
+                        type = null,
+                        year = null,
+                        releaseDate = null,
+                        duration = null,
+                        label = null,
+                        explicitContent = t.explicit,
+                        playCount = null,
+                        language = t.language,
+                        hasLyrics = false,
+                        lyricsId = null,
+                        lyrics = null,
+                        url = null,
+                        copyright = null,
+                        album = null,
+                        artists = null,
+                        image = null,
+                        downloadUrl = null
+                    )
+                )
+            }
+            updateAlbumDownloadUI()
+
+            val librarySongs = result.tracks.map { it.toLibrarySong() }.toMutableList<Library.Songs?>()
+            binding!!.recyclerView.setAdapter(UserCreatedSongsListAdapter(librarySongs))
+            queueTracks = result.tracks.map { it.toQueueTrack() }
+        }
+    }
 
     private fun onUserCreatedFetch() {
         isUserCreated = true

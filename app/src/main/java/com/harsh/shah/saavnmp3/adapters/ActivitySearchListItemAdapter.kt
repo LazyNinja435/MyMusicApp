@@ -20,7 +20,7 @@ import com.harsh.shah.saavnmp3.utils.QueueTrack
 import com.bumptech.glide.Glide
 import androidx.core.net.toUri
 
-class ActivitySearchListItemAdapter(private val data: MutableList<SearchListItem>) :
+class ActivitySearchListItemAdapter(val data: MutableList<SearchListItem>) :
     RecyclerView.Adapter<ActivitySearchListItemAdapter.ViewHolder?>() {
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val _v = View.inflate(

@@ -26,8 +26,16 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 object MiniPlayerHelper {
     private val handler = Handler(Looper.getMainLooper())
     private var activeActivity: AppCompatActivity? = null
-    private var lastLoadedImageUrl: String? = null
-    private var lastBgColor: Int? = null
+
+    private class MiniPlayerState(
+        var coverUrl: String? = null,
+        var color: Int? = null,
+        var title: String? = null,
+        var desc: String? = null,
+        var playState: Boolean? = null
+    )
+
+    private val stateMap = java.util.WeakHashMap<AppCompatActivity, MiniPlayerState>()
     
     private val updateRunnable = object : Runnable {
         override fun run() {
@@ -103,6 +111,8 @@ object MiniPlayerHelper {
         } else {
             playBar.visibility = View.VISIBLE
         }
+
+        val state = stateMap.getOrPut(activity) { MiniPlayerState() }
         
         val titleText = activity.findViewById<TextView>(R.id.play_bar_music_title)
         val descText = activity.findViewById<TextView>(R.id.play_bar_music_desc)
@@ -111,65 +121,79 @@ object MiniPlayerHelper {
         val prevIcon = activity.findViewById<ImageView>(R.id.play_bar_prev_icon)
         val nextIcon = activity.findViewById<ImageView>(R.id.play_bar_next_icon)
         
-        titleText?.text = MusicPlayerManager.MUSIC_TITLE
-        descText?.text = MusicPlayerManager.MUSIC_DESCRIPTION
+        if (state.title != MusicPlayerManager.MUSIC_TITLE) {
+            state.title = MusicPlayerManager.MUSIC_TITLE
+            titleText?.text = MusicPlayerManager.MUSIC_TITLE
+        }
+        if (state.desc != MusicPlayerManager.MUSIC_DESCRIPTION) {
+            state.desc = MusicPlayerManager.MUSIC_DESCRIPTION
+            descText?.text = MusicPlayerManager.MUSIC_DESCRIPTION
+        }
         
-        if (coverImage != null) {
+        if (coverImage != null && (state.coverUrl != MusicPlayerManager.IMAGE_URL || coverImage.drawable == null)) {
+            state.coverUrl = MusicPlayerManager.IMAGE_URL
             val imageUrl = MusicPlayerManager.IMAGE_URL
-            if (imageUrl != lastLoadedImageUrl || coverImage.drawable == null) {
-                lastLoadedImageUrl = imageUrl
-                if (!imageUrl.isNullOrBlank()) {
-                    try {
-                        Glide.with(coverImage)
-                            .load(imageUrl)
-                            .placeholder(R.drawable.baseline_album_24)
-                            .error(R.drawable.baseline_album_24)
-                            .into(coverImage)
-                    } catch (e: Exception) {
-                        Log.e("MiniPlayerHelper", "Error loading image: ${e.message}")
-                        coverImage.setImageResource(R.drawable.baseline_album_24)
-                    }
-                } else {
+            if (!imageUrl.isNullOrBlank()) {
+                try {
+                    Glide.with(coverImage)
+                        .load(imageUrl)
+                        .placeholder(R.drawable.baseline_album_24)
+                        .error(R.drawable.baseline_album_24)
+                        .into(coverImage)
+                } catch (e: Exception) {
+                    Log.e("MiniPlayerHelper", "Error loading image: ${e.message}")
                     coverImage.setImageResource(R.drawable.baseline_album_24)
                 }
+            } else {
+                coverImage.setImageResource(R.drawable.baseline_album_24)
             }
         }
 
-        val p = MusicPlayerManager.player
-        if (p != null && playPauseIcon != null) {
+        val isPlaying = MusicPlayerManager.isPlayerPlaying()
+        if (playPauseIcon != null && state.playState != isPlaying) {
+            state.playState = isPlaying
             playPauseIcon.setImageResource(
-                if (MusicPlayerManager.isPlayerPlaying()) R.drawable.baseline_pause_24 else R.drawable.play_arrow_24px
+                if (isPlaying) R.drawable.baseline_pause_24 else R.drawable.play_arrow_24px
             )
         }
 
-        if (lastBgColor != MusicPlayerManager.IMAGE_BG_COLOR || playBar.background == null) {
-            lastBgColor = MusicPlayerManager.IMAGE_BG_COLOR
+        if (state.color != MusicPlayerManager.IMAGE_BG_COLOR || playBar.background == null) {
+            state.color = MusicPlayerManager.IMAGE_BG_COLOR
             val gradientDrawable = GradientDrawable()
             gradientDrawable.setColor(MusicPlayerManager.IMAGE_BG_COLOR)
             gradientDrawable.cornerRadius = 20f * activity.resources.displayMetrics.density
             playBar.background = gradientDrawable
+            
+            titleText?.setTextColor(MusicPlayerManager.TEXT_ON_IMAGE_COLOR1)
+            descText?.setTextColor(MusicPlayerManager.TEXT_ON_IMAGE_COLOR1)
+            
+            val tintList = ColorStateList.valueOf(MusicPlayerManager.TEXT_ON_IMAGE_COLOR)
+            playPauseIcon?.imageTintList = tintList
+            prevIcon?.imageTintList = tintList
+            nextIcon?.imageTintList = tintList
+            activity.findViewById<ImageView>(R.id.play_bar_queue_icon)?.imageTintList = tintList
         }
-        
-        titleText?.setTextColor(MusicPlayerManager.TEXT_ON_IMAGE_COLOR1)
-        descText?.setTextColor(MusicPlayerManager.TEXT_ON_IMAGE_COLOR1)
-        
-        val tintList = ColorStateList.valueOf(MusicPlayerManager.TEXT_ON_IMAGE_COLOR)
-        playPauseIcon?.imageTintList = tintList
-        prevIcon?.imageTintList = tintList
-        nextIcon?.imageTintList = tintList
-        activity.findViewById<ImageView>(R.id.play_bar_queue_icon)?.imageTintList = tintList
 
         // Update the thin progress bar at the bottom of the mini-player
-        val progressBar = activity.findViewById<android.widget.ProgressBar>(R.id.play_bar_progress)
-        if (progressBar != null) {
+        val progressBar = activity.findViewById<View>(R.id.play_bar_progress)
+        if (progressBar is com.harsh.shah.saavnmp3.utils.customview.WavyProgressBar) {
+            val p = MusicPlayerManager.player
+            val progressVal = if (p != null && p.duration > 0) {
+                ((p.currentPosition.toFloat() / p.duration) * 1000).toInt()
+            } else {
+                0
+            }
+            progressBar.progress = progressVal
+            progressBar.setPlaying(isPlaying)
+            progressBar.setWaveColor(MusicPlayerManager.TEXT_ON_IMAGE_COLOR)
+        } else if (progressBar is android.widget.ProgressBar) {
             val p = MusicPlayerManager.player
             if (p != null && p.duration > 0) {
                 progressBar.progress = ((p.currentPosition.toFloat() / p.duration) * 1000).toInt()
             } else {
                 progressBar.progress = 0
             }
-            // Tint the progress bar to match the current album colour
-            progressBar.progressTintList = tintList
+            progressBar.progressTintList = ColorStateList.valueOf(MusicPlayerManager.TEXT_ON_IMAGE_COLOR)
         }
     }
 
