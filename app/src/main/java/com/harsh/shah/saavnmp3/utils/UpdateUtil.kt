@@ -33,7 +33,7 @@ object UpdateUtil {
     const val RELEASES_LATEST_API_URL =
         "https://api.github.com/repos/LazyNinja435/MyMusicApp/releases/latest"
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private val downloadClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)

@@ -36,6 +36,8 @@ class ActivityDownloadManagerListAdapter(private val scope: CoroutineScope) :
             maxOf(1, (value.bitmap?.allocationByteCount ?: 0) / 1024)
     }
 
+    fun getLoadedTracks(): List<DownloadedTrack> = tracks.toList()
+
     fun append(batch: List<DownloadedTrack>) {
         if (batch.isEmpty()) return
         val start = tracks.size
@@ -95,10 +97,11 @@ class ActivityDownloadManagerListAdapter(private val scope: CoroutineScope) :
         binding.duration.text = track.trackLength + " Seconds"
         val artworkJob = loadArtwork(binding.coverImage, track.file)
         dialog.setOnDismissListener { artworkJob?.cancel() }
-        binding.button.isVisible = !track.trackUID.isNullOrEmpty()
+        val targetId = track.trackUID?.takeIf { it.isNotBlank() } ?: track.file?.absolutePath
+        binding.button.isVisible = !targetId.isNullOrBlank()
         binding.button.setOnClickListener {
             context.startActivity(Intent(context, MusicOverviewActivity::class.java)
-                .putExtra("type", "clear").putExtra("id", track.trackUID))
+                .putExtra("type", "clear").putExtra("id", targetId))
             dialog.dismiss()
         }
         binding.deleteButton.setOnClickListener { showDeleteConfirmation(view, track, dialog) }

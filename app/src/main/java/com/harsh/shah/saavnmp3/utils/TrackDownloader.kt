@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -95,6 +97,63 @@ object TrackDownloader {
             .trim()
             .trim { it == '.' || it.isWhitespace() }
         return if (sanitized.isBlank()) "Collection" else sanitized
+    }
+
+    private fun checkCellularDownloadAllowed(context: Context): Boolean {
+        val prefs = com.harsh.shah.saavnmp3.activities.SettingsActivity.SettingsSharedPrefManager(context)
+        if (prefs.downloadOverCellular) return true
+
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val activeNetwork = cm.activeNetwork ?: return true
+        val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return true
+
+        val isCellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        val isMetered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        return !(isCellular || isMetered)
+    }
+
+    fun findDownloadedFile(title: String?, subfolder: String? = null): File? {
+        if (title.isNullOrBlank()) return null
+        val musicDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+            "Melotune"
+        )
+        if (!musicDir.exists()) return null
+        val safeTitle = sanitizeFilename(title)
+        val validFormats = DownloadFormat.values()
+
+        if (!subfolder.isNullOrBlank()) {
+            val safeSubfolder = sanitizeFilename(subfolder)
+            val subDir = File(musicDir, safeSubfolder)
+            if (subDir.exists() && subDir.isDirectory) {
+                for (fmt in validFormats) {
+                    val f1 = File(subDir, "$safeTitle.${fmt.extension}")
+                    if (f1.exists()) return f1
+                    val f2 = File(subDir, "$title.${fmt.extension}")
+                    if (f2.exists()) return f2
+                }
+            }
+        }
+
+        for (fmt in validFormats) {
+            val f1 = File(musicDir, "$safeTitle.${fmt.extension}")
+            if (f1.exists()) return f1
+            val f2 = File(musicDir, "$title.${fmt.extension}")
+            if (f2.exists()) return f2
+        }
+
+        val subdirs = musicDir.listFiles { f -> f.isDirectory }
+        if (subdirs != null) {
+            for (dir in subdirs) {
+                for (fmt in validFormats) {
+                    val f1 = File(dir, "$safeTitle.${fmt.extension}")
+                    if (f1.exists()) return f1
+                    val f2 = File(dir, "$title.${fmt.extension}")
+                    if (f2.exists()) return f2
+                }
+            }
+        }
+        return null
     }
 
     fun isAlreadyDownloaded(title: String?, subfolder: String? = null): Boolean {
@@ -755,6 +814,15 @@ object TrackDownloader {
         listener: TrackDownloadListener
     ) {
         val appContext = context.applicationContext
+        if (!checkCellularDownloadAllowed(appContext)) {
+            val msg = "Download blocked: Cellular downloads disabled in settings"
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
+                listener.onError(msg)
+            }
+            return
+        }
+
         isCancelled = false
         isDownloadActive = true
         val title = song.name()
@@ -819,6 +887,15 @@ object TrackDownloader {
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(appContext, "No songs to download in collection", Toast.LENGTH_SHORT).show()
                 listener?.onError("Empty songs list")
+            }
+            return
+        }
+
+        if (!checkCellularDownloadAllowed(appContext)) {
+            val msg = "Download blocked: Cellular downloads disabled in settings"
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
+                listener?.onError(msg)
             }
             return
         }
