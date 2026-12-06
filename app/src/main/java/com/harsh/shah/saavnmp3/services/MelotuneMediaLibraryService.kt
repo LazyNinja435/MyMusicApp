@@ -3,18 +3,25 @@ package com.harsh.shah.saavnmp3.services
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Rating
+import androidx.media3.common.ThumbRating
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -27,6 +34,8 @@ import com.harsh.shah.saavnmp3.automotive.MediaLibraryBrowser
 import com.harsh.shah.saavnmp3.automotive.MediaLibraryRepository
 import com.harsh.shah.saavnmp3.utils.MusicPlayerManager
 import com.harsh.shah.saavnmp3.utils.QueueTrack
+import com.harsh.shah.saavnmp3.utils.SharedPreferenceManager
+import com.harsh.shah.saavnmp3.utils.SongReaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,15 +49,57 @@ class MelotuneMediaLibraryService : MediaLibraryService() {
     companion object {
         private const val TAG = "MelotuneMediaService"
 
+        const val CUSTOM_ACTION_LIKE = "com.harsh.shah.saavnmp3.ACTION_LIKE"
+        const val CUSTOM_ACTION_DISLIKE = "com.harsh.shah.saavnmp3.ACTION_DISLIKE"
+        val COMMAND_LIKE = SessionCommand(CUSTOM_ACTION_LIKE, Bundle.EMPTY)
+        val COMMAND_DISLIKE = SessionCommand(CUSTOM_ACTION_DISLIKE, Bundle.EMPTY)
+
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        internal fun buildReactionCommandButtons(
+            isLiked: Boolean,
+            isDisliked: Boolean
+        ): ImmutableList<CommandButton> {
+            val dislikeButton = CommandButton.Builder(
+                if (isDisliked) CommandButton.ICON_THUMB_DOWN_FILLED else CommandButton.ICON_THUMB_DOWN_UNFILLED
+            )
+                .setDisplayName(if (isDisliked) "Remove Dislike" else "Dislike")
+                .setSessionCommand(COMMAND_DISLIKE)
+                .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                .setEnabled(true)
+                .build()
+
+            val likeButton = CommandButton.Builder(
+                if (isLiked) CommandButton.ICON_THUMB_UP_FILLED else CommandButton.ICON_THUMB_UP_UNFILLED
+            )
+                .setDisplayName(if (isLiked) "Unlike" else "Like")
+                .setSessionCommand(COMMAND_LIKE)
+                .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                .setEnabled(true)
+                .build()
+
+            return ImmutableList.of(dislikeButton, likeButton)
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaLibrarySession: MediaLibrarySession? = null
     private lateinit var repository: MediaLibraryRepository
     private lateinit var browser: MediaLibraryBrowser
+    private var lastSyncedReactionKey: String? = null
+    internal var currentMediaButtonPreferences: ImmutableList<CommandButton> =
+        buildReactionCommandButtons(isLiked = false, isDisliked = false)
+        private set
+
+    private val playbackListener = object : MusicPlayerManager.PlaybackListener {
+        override fun onPlaybackStateUpdated() {
+            serviceScope.launch {
+                syncReactionButtons()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -80,14 +131,68 @@ class MelotuneMediaLibraryService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        syncReactionButtons(force = true)
+
         mediaLibrarySession = MediaLibrarySession.Builder(
             this,
             forwardingPlayer,
             MelotuneLibrarySessionCallback()
         )
             .setSessionActivity(sessionActivityIntent)
+            .setMediaButtonPreferences(currentMediaButtonPreferences)
             .build()
             .also(::addSession)
+
+        MusicPlayerManager.addPlaybackListener(playbackListener)
+    }
+
+    internal fun syncReactionButtons(force: Boolean = false) {
+        val trackId = (MusicPlayerManager.currentlyPlayingTrackId ?: MusicPlayerManager.MUSIC_ID)
+            ?.takeIf { it.isNotBlank() }
+        val reaction = if (trackId != null) {
+            SharedPreferenceManager.getInstance(applicationContext).getSongReaction(trackId)
+        } else {
+            SongReaction.NONE
+        }
+        val stateKey = "$trackId:$reaction"
+        if (!force && stateKey == lastSyncedReactionKey) return
+        lastSyncedReactionKey = stateKey
+        currentMediaButtonPreferences = buildReactionCommandButtons(
+            isLiked = reaction == SongReaction.LIKED,
+            isDisliked = reaction == SongReaction.DISLIKED
+        )
+        mediaLibrarySession?.setMediaButtonPreferences(currentMediaButtonPreferences)
+    }
+
+    internal fun handleCustomReactionAction(action: String): Boolean {
+        return when (action) {
+            CUSTOM_ACTION_LIKE -> {
+                MusicPlayerManager.toggleLikeCurrentSong(applicationContext)
+                syncReactionButtons(force = true)
+                true
+            }
+            CUSTOM_ACTION_DISLIKE -> {
+                MusicPlayerManager.toggleDislikeCurrentSong(applicationContext, skipOnDislike = true)
+                syncReactionButtons(force = true)
+                true
+            }
+            else -> false
+        }
+    }
+
+    internal fun handleRating(rating: Rating): Boolean {
+        val targetReaction = when (rating) {
+            is ThumbRating -> when {
+                !rating.isRated -> SongReaction.NONE
+                rating.isThumbsUp -> SongReaction.LIKED
+                else -> SongReaction.DISLIKED
+            }
+            is HeartRating -> if (rating.isHeart) SongReaction.LIKED else SongReaction.NONE
+            else -> return false
+        }
+        MusicPlayerManager.setCurrentSongReaction(targetReaction, applicationContext, skipOnDislike = true)
+        syncReactionButtons(force = true)
+        return true
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -111,6 +216,7 @@ class MelotuneMediaLibraryService : MediaLibraryService() {
 
     override fun onDestroy() {
         isRunning = false
+        MusicPlayerManager.removePlaybackListener(playbackListener)
         mediaLibrarySession?.let {
             removeSession(it)
             it.release()
@@ -198,7 +304,11 @@ class MelotuneMediaLibraryService : MediaLibraryService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult {
-            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .add(COMMAND_LIKE)
+                .add(COMMAND_DISLIKE)
+                .add(SessionCommand(SessionCommand.COMMAND_CODE_SESSION_SET_RATING))
+                .build()
             val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
                 .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
                 .add(Player.COMMAND_SEEK_TO_NEXT)
@@ -211,7 +321,46 @@ class MelotuneMediaLibraryService : MediaLibraryService() {
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
                 .setAvailablePlayerCommands(playerCommands)
+                .setMediaButtonPreferences(currentMediaButtonPreferences)
                 .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            return if (handleCustomReactionAction(customCommand.customAction)) {
+                Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            } else {
+                super.onCustomCommand(session, controller, customCommand, args)
+            }
+        }
+
+        override fun onSetRating(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            rating: Rating
+        ): ListenableFuture<SessionResult> {
+            return if (handleRating(rating)) {
+                Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            } else {
+                Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            }
+        }
+
+        override fun onSetRating(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaId: String,
+            rating: Rating
+        ): ListenableFuture<SessionResult> {
+            return if (handleRating(rating)) {
+                Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            } else {
+                Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            }
         }
 
         override fun onGetLibraryRoot(

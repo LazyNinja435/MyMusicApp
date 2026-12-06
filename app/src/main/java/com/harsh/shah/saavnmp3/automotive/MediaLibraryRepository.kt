@@ -12,6 +12,7 @@ import com.harsh.shah.saavnmp3.records.SongResponse
 import com.harsh.shah.saavnmp3.records.SongSearch
 import com.harsh.shah.saavnmp3.records.sharedpref.SavedLibraries
 import com.harsh.shah.saavnmp3.utils.SharedPreferenceManager
+import com.harsh.shah.saavnmp3.utils.SuperMixManager
 import com.harsh.shah.saavnmp3.utils.TrackDownloader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -39,6 +40,7 @@ data class AutoCollectionItem(
 )
 
 interface MediaLibraryDataSource {
+    suspend fun getSuperMix(): List<AutoTrackItem>
     suspend fun getRecentlyPlayed(): List<AutoTrackItem>
     suspend fun getFavorites(): List<AutoTrackItem>
     suspend fun getRecommendedSongs(): List<AutoTrackItem>
@@ -59,6 +61,17 @@ class MediaLibraryRepository(
     private val gson: Gson = Gson()
 ) : MediaLibraryDataSource {
 
+    override suspend fun getSuperMix(): List<AutoTrackItem> {
+        return SuperMixManager.getOrBuildSuperMix(context).tracks.map { track ->
+            AutoTrackItem(
+                id = track.id,
+                title = track.title,
+                artist = track.artist,
+                artworkUrl = track.artworkUrl
+            )
+        }
+    }
+
     override suspend fun getRecentlyPlayed(): List<AutoTrackItem> {
         return prefs.getRecentlyPlayed().mapNotNull { it.toAutoTrack() }
     }
@@ -68,10 +81,12 @@ class MediaLibraryRepository(
     }
 
     override suspend fun getRecommendedSongs(): List<AutoTrackItem> {
+        val dislikedIds = prefs.getDislikedSongIds()
         val cached = prefs.homeSongsRecommended?.data?.results?.mapNotNull { it?.toAutoTrack() }
+            ?.filterNot { it.id in dislikedIds }
         if (!cached.isNullOrEmpty()) return cached
 
-        return searchOnlineSongs("Trending")
+        return searchOnlineSongs("Trending").filterNot { it.id in dislikedIds }
     }
 
     override suspend fun getUserPlaylists(): List<AutoCollectionItem> {

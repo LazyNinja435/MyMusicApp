@@ -15,6 +15,7 @@ class MediaLibraryBrowser(private val dataSource: MediaLibraryDataSource) {
         const val TAB_ARTISTS = "tab_artists"
         const val TAB_DOWNLOADS = "tab_downloads"
 
+        const val NODE_SUPER_MIX = "node_super_mix"
         const val NODE_RECENT = "node_recent"
         const val NODE_FAVORITES = "node_favorites"
         const val NODE_RECOMMENDED = "node_recommended"
@@ -54,6 +55,7 @@ class MediaLibraryBrowser(private val dataSource: MediaLibraryDataSource) {
                 browsableFolder(TAB_DOWNLOADS, "Downloads", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             )
             TAB_HOME -> listOf(
+                browsableFolder(NODE_SUPER_MIX, "My Super Mix", MediaMetadata.MEDIA_TYPE_PLAYLIST),
                 browsableFolder(NODE_RECENT, "Recently Played", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
                 browsableFolder(NODE_FAVORITES, "Favorites", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
                 browsableFolder(NODE_RECOMMENDED, "Recommended Songs", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
@@ -62,6 +64,7 @@ class MediaLibraryBrowser(private val dataSource: MediaLibraryDataSource) {
                 browsableFolder(NODE_USER_PLAYLISTS, "User-Created Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
                 browsableFolder(NODE_YT_PLAYLISTS, "Imported YouTube Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
             )
+            NODE_SUPER_MIX -> dataSource.getSuperMix().map { it.toPlayableMediaItem(parentId) }
             NODE_RECENT -> dataSource.getRecentlyPlayed().map { it.toPlayableMediaItem(parentId) }
             NODE_FAVORITES -> dataSource.getFavorites().map { it.toPlayableMediaItem(parentId) }
             NODE_RECOMMENDED -> dataSource.getRecommendedSongs().map { it.toPlayableMediaItem(parentId) }
@@ -98,6 +101,7 @@ class MediaLibraryBrowser(private val dataSource: MediaLibraryDataSource) {
             TAB_ALBUMS -> browsableFolder(TAB_ALBUMS, "Albums", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS)
             TAB_ARTISTS -> browsableFolder(TAB_ARTISTS, "Artists", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
             TAB_DOWNLOADS -> browsableFolder(TAB_DOWNLOADS, "Downloads", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            NODE_SUPER_MIX -> browsableFolder(NODE_SUPER_MIX, "My Super Mix", MediaMetadata.MEDIA_TYPE_PLAYLIST)
             NODE_RECENT -> browsableFolder(NODE_RECENT, "Recently Played", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             NODE_FAVORITES -> browsableFolder(NODE_FAVORITES, "Favorites", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             NODE_RECOMMENDED -> browsableFolder(NODE_RECOMMENDED, "Recommended Songs", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
@@ -132,6 +136,7 @@ class MediaLibraryBrowser(private val dataSource: MediaLibraryDataSource) {
 
         if (!parentId.isNullOrBlank()) {
             val contextTracks = when (parentId) {
+                NODE_SUPER_MIX -> dataSource.getSuperMix()
                 NODE_RECENT -> dataSource.getRecentlyPlayed()
                 NODE_FAVORITES -> dataSource.getFavorites()
                 NODE_RECOMMENDED -> dataSource.getRecommendedSongs()

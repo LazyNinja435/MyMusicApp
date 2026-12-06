@@ -79,6 +79,11 @@ internal class PlaybackQueue {
         shuffled?.remove(entry)
     }
 
+    fun removeByTrackId(trackId: String, except: Entry? = null) {
+        original.removeAll { it.track.id == trackId && it != except }
+        shuffled?.removeAll { it.track.id == trackId && it != except }
+    }
+
     fun move(entry: Entry, target: Entry) {
         val order = shuffled ?: original
         val position = order.indexOf(target)

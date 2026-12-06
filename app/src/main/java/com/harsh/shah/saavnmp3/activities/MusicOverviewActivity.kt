@@ -64,6 +64,7 @@ import com.harsh.shah.saavnmp3.databinding.SleepTimerBottomSheetBinding
 import com.harsh.shah.saavnmp3.adapters.ActivityListSongsItemAdapter
 import com.harsh.shah.saavnmp3.utils.RecommendationManager
 import com.harsh.shah.saavnmp3.utils.SleepTimerManager
+import com.harsh.shah.saavnmp3.utils.SongReaction
 import com.harsh.shah.saavnmp3.activities.SettingsActivity.SettingsSharedPrefManager
 import android.graphics.Rect
 import android.view.MotionEvent
@@ -516,31 +517,13 @@ class MusicOverviewActivity : AppCompatActivity(), ActionPlaying, ServiceConnect
 
             val song = mSongResponse?.data?.firstOrNull() ?: return@OnClickListener
 
-            val currentId = MusicPlayerManager.MUSIC_ID ?: ID_FROM_EXTRA
-            val isLiked = if (!currentId.isNullOrEmpty()) {
-                SharedPreferenceManager.getInstance(this@MusicOverviewActivity).isSongLiked(currentId)
-            } else false
+            val currentId = MusicPlayerManager.currentlyPlayingTrackId ?: MusicPlayerManager.MUSIC_ID ?: ID_FROM_EXTRA
+            val prefs = SharedPreferenceManager.getInstance(this@MusicOverviewActivity)
             val textMainColor = resources.getColor(R.color.textMain, null)
 
-            if (isLiked) {
-                _binding.favorite.titleTextView?.text = "Remove from Liked Songs"
-                _binding.favorite.iconImageView?.setImageResource(R.drawable.favorite_24px)
-                _binding.favorite.iconImageView?.imageTintList = ColorStateList.valueOf(resources.getColor(R.color.red, null))
-            } else {
-                _binding.favorite.titleTextView?.text = "Add to Liked Songs"
-                _binding.favorite.iconImageView?.setImageResource(R.drawable.favorite_outline_24px)
-                _binding.favorite.iconImageView?.imageTintList = ColorStateList.valueOf(textMainColor)
-            }
-
-            _binding.favorite.setOnClickListener {
-                if (currentId.isNullOrEmpty()) return@setOnClickListener
-                val title = song.name()
-                val desc = song.artists?.all?.joinToString(", ") { it?.name() ?: "" } ?: binding!!.description.text.toString()
-                val img = IMAGE_URL ?: ""
-                val songItem = SavedLibraries.Library.Songs(currentId, title, desc, img)
-                val nowLiked = SharedPreferenceManager.getInstance(this@MusicOverviewActivity).toggleLikedSong(songItem)
-
-                if (nowLiked) {
+            fun refreshSheetReactionItems() {
+                val reaction = if (!currentId.isNullOrEmpty()) prefs.getSongReaction(currentId) else SongReaction.NONE
+                if (reaction == SongReaction.LIKED) {
                     _binding.favorite.titleTextView?.text = "Remove from Liked Songs"
                     _binding.favorite.iconImageView?.setImageResource(R.drawable.favorite_24px)
                     _binding.favorite.iconImageView?.imageTintList = ColorStateList.valueOf(resources.getColor(R.color.red, null))
@@ -550,8 +533,65 @@ class MusicOverviewActivity : AppCompatActivity(), ActionPlaying, ServiceConnect
                     _binding.favorite.iconImageView?.imageTintList = ColorStateList.valueOf(textMainColor)
                 }
 
+                if (reaction == SongReaction.DISLIKED) {
+                    _binding.dislike.titleTextView?.text = "Remove dislike"
+                    _binding.dislike.iconImageView?.setImageResource(R.drawable.thumb_down_24px)
+                    _binding.dislike.iconImageView?.imageTintList = ColorStateList.valueOf(resources.getColor(R.color.red, null))
+                } else {
+                    _binding.dislike.titleTextView?.text = "Dislike song"
+                    _binding.dislike.iconImageView?.setImageResource(R.drawable.thumb_down_outline_24px)
+                    _binding.dislike.iconImageView?.imageTintList = ColorStateList.valueOf(textMainColor)
+                }
+            }
+
+            refreshSheetReactionItems()
+
+            _binding.favorite.setOnClickListener {
+                if (currentId.isNullOrEmpty()) return@setOnClickListener
+                val title = song.name()
+                val desc = song.artists?.all?.joinToString(", ") { it?.name() ?: "" } ?: binding!!.description.text.toString()
+                val img = IMAGE_URL ?: ""
+                val songItem = SavedLibraries.Library.Songs(currentId, title, desc, img)
+                val nowLiked = prefs.toggleLikedSong(songItem)
+
+                refreshSheetReactionItems()
+                updateLikeDislikeUI()
+                MusicPlayerManager.notifyReactionChanged()
+
                 val msg = if (nowLiked) "Added to Liked Songs" else "Removed from Liked Songs"
                 Snackbar.make(binding!!.root, msg, Snackbar.LENGTH_SHORT).show()
+            }
+
+            _binding.dislike.setOnClickListener {
+                if (currentId.isNullOrEmpty()) return@setOnClickListener
+                val title = song.name()
+                val desc = song.artists?.all?.joinToString(", ") { it?.name() ?: "" } ?: binding!!.description.text.toString()
+                val img = IMAGE_URL ?: ""
+                val songItem = SavedLibraries.Library.Songs(currentId, title, desc, img)
+                val nowDisliked = prefs.toggleDislikedSong(songItem)
+
+                if (nowDisliked) {
+                    MusicPlayerManager.onTrackDislikedExternally(this@MusicOverviewActivity, currentId)
+                }
+                refreshSheetReactionItems()
+                updateLikeDislikeUI()
+                MusicPlayerManager.notifyReactionChanged()
+
+                if (nowDisliked) {
+                    bottomSheetDialog.dismiss()
+                    Snackbar.make(binding!!.root, "Disliked — recommendations updated", Snackbar.LENGTH_SHORT)
+                        .setAction("Undo") {
+                            prefs.setSongReaction(songItem, SongReaction.NONE)
+                            updateLikeDislikeUI()
+                            MusicPlayerManager.notifyReactionChanged()
+                        }
+                        .show()
+                    if (MusicPlayerManager.hasNextQueuedTrack) {
+                        MusicPlayerManager.nextTrack()
+                    }
+                } else {
+                    Snackbar.make(binding!!.root, "Dislike removed", Snackbar.LENGTH_SHORT).show()
+                }
             }
 
             updateDownloadButtonUI(song.name(), _binding)
@@ -614,6 +654,8 @@ class MusicOverviewActivity : AppCompatActivity(), ActionPlaying, ServiceConnect
             bottomSheetDialog.show()
         })
 
+        setupLikeDislikeControls()
+
         binding!!.trackQuality.setOnClickListener { view: View? ->
             val popupMenu = PopupMenu(this@MusicOverviewActivity, view!!)
             popupMenu.menuInflater.inflate(R.menu.track_quality_menu, popupMenu.menu)
@@ -638,6 +680,103 @@ class MusicOverviewActivity : AppCompatActivity(), ActionPlaying, ServiceConnect
         showData()
 
         updateTrackInfo()
+        updateLikeDislikeUI()
+    }
+
+    private fun buildCurrentSongItem(): SavedLibraries.Library.Songs? {
+        val currentId = (MusicPlayerManager.currentlyPlayingTrackId
+            ?: MusicPlayerManager.MUSIC_ID
+            ?: ID_FROM_EXTRA)?.takeIf { it.isNotBlank() } ?: return null
+        val song = mSongResponse?.data?.firstOrNull()
+        val title = song?.name()?.takeIf { it.isNotBlank() }
+            ?: binding?.title?.text?.toString()?.takeIf { it.isNotBlank() }
+            ?: MusicPlayerManager.MUSIC_TITLE
+            ?: "Unknown Track"
+        val desc = song?.artists?.primary?.mapNotNull { it?.name()?.takeIf(String::isNotBlank) }
+            ?.takeIf { it.isNotEmpty() }
+            ?.joinToString(", ")
+            ?: song?.artists?.all?.mapNotNull { it?.name()?.takeIf(String::isNotBlank) }
+                ?.takeIf { it.isNotEmpty() }
+                ?.joinToString(", ")
+            ?: binding?.description?.text?.toString().orEmpty()
+        val img = IMAGE_URL?.takeIf { it.isNotBlank() } ?: MusicPlayerManager.IMAGE_URL.orEmpty()
+        return SavedLibraries.Library.Songs(currentId, title, desc, img)
+    }
+
+    private fun setupLikeDislikeControls() {
+        binding?.likeIcon?.setOnClickListener { icon ->
+            val songItem = buildCurrentSongItem() ?: return@setOnClickListener
+            val prefs = SharedPreferenceManager.getInstance(this)
+            val nowLiked = prefs.toggleLikedSong(songItem)
+            animateReactionIcon(icon)
+            updateLikeDislikeUI()
+            MusicPlayerManager.notifyReactionChanged()
+            val msg = if (nowLiked) "Added to Liked Songs" else "Removed from Liked Songs"
+            Snackbar.make(binding!!.root, msg, Snackbar.LENGTH_SHORT).show()
+        }
+
+        binding?.dislikeIcon?.setOnClickListener { icon ->
+            val songItem = buildCurrentSongItem() ?: return@setOnClickListener
+            val prefs = SharedPreferenceManager.getInstance(this)
+            val nowDisliked = prefs.toggleDislikedSong(songItem)
+            if (nowDisliked) {
+                songItem.id?.let { MusicPlayerManager.onTrackDislikedExternally(this, it) }
+            }
+            animateReactionIcon(icon)
+            updateLikeDislikeUI()
+            MusicPlayerManager.notifyReactionChanged()
+            if (nowDisliked) {
+                Snackbar.make(binding!!.root, "Disliked — recommendations updated", Snackbar.LENGTH_SHORT)
+                    .setAction("Undo") {
+                        prefs.setSongReaction(songItem, SongReaction.NONE)
+                        updateLikeDislikeUI()
+                        MusicPlayerManager.notifyReactionChanged()
+                    }
+                    .show()
+                if (MusicPlayerManager.hasNextQueuedTrack) {
+                    MusicPlayerManager.nextTrack()
+                }
+            } else {
+                Snackbar.make(binding!!.root, "Dislike removed", Snackbar.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun animateReactionIcon(view: View) {
+        view.scaleX = 0.8f
+        view.scaleY = 0.8f
+        view.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+    }
+
+    private fun updateLikeDislikeUI() {
+        val currentBinding = binding ?: return
+        val currentId = (MusicPlayerManager.currentlyPlayingTrackId
+            ?: MusicPlayerManager.MUSIC_ID
+            ?: ID_FROM_EXTRA)?.takeIf { it.isNotBlank() }
+        val reaction = if (currentId != null) {
+            SharedPreferenceManager.getInstance(this).getSongReaction(currentId)
+        } else {
+            SongReaction.NONE
+        }
+        val primaryColor = ThemeManager.getPrimaryColor(this)
+        val inactiveColor = resources.getColor(R.color.textSec, null)
+        val redColor = resources.getColor(R.color.red, null)
+
+        if (reaction == SongReaction.LIKED) {
+            currentBinding.likeIcon.setImageResource(R.drawable.thumb_up_24px)
+            currentBinding.likeIcon.imageTintList = ColorStateList.valueOf(primaryColor)
+        } else {
+            currentBinding.likeIcon.setImageResource(R.drawable.thumb_up_outline_24px)
+            currentBinding.likeIcon.imageTintList = ColorStateList.valueOf(inactiveColor)
+        }
+
+        if (reaction == SongReaction.DISLIKED) {
+            currentBinding.dislikeIcon.setImageResource(R.drawable.thumb_down_24px)
+            currentBinding.dislikeIcon.imageTintList = ColorStateList.valueOf(redColor)
+        } else {
+            currentBinding.dislikeIcon.setImageResource(R.drawable.thumb_down_outline_24px)
+            currentBinding.dislikeIcon.imageTintList = ColorStateList.valueOf(inactiveColor)
+        }
     }
 
     private fun getMaterialAlertDialogBuilder(
@@ -683,6 +822,7 @@ class MusicOverviewActivity : AppCompatActivity(), ActionPlaying, ServiceConnect
             runOnUiThread {
                 if (isFinishing || isDestroyed || binding == null) return@runOnUiThread
                 updateTrackInfo()
+                updateLikeDislikeUI()
                 updateSeekbar()
                 if (MusicPlayerManager.isPlayerPlaying()) {
                     binding!!.playPauseImage.setImageResource(R.drawable.baseline_pause_24)
@@ -870,6 +1010,7 @@ class MusicOverviewActivity : AppCompatActivity(), ActionPlaying, ServiceConnect
             updateSeekbar()
         }
         updateDownloadButtonUI(titleText)
+        updateLikeDislikeUI()
         return true
     }
 
@@ -950,6 +1091,7 @@ class MusicOverviewActivity : AppCompatActivity(), ActionPlaying, ServiceConnect
         }
 
         updateDownloadButtonUI(song.name())
+        updateLikeDislikeUI()
         fetchLyricsForCurrentSong(song)
     }
 
@@ -1363,6 +1505,7 @@ class MusicOverviewActivity : AppCompatActivity(), ActionPlaying, ServiceConnect
                 binding!!.lyricsRecycler.visibility = View.GONE
                 binding!!.coverImageCard.visibility = View.VISIBLE
             }
+            updateLikeDislikeUI()
         }
         binding!!.title.text = MusicPlayerManager.MUSIC_TITLE
 

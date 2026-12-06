@@ -119,6 +119,13 @@
             android:src="@drawable/favorite_outline_24px"/>
 
         <com.harsh.shah.saavnmp3.utils.customview.BottomSheetItemView
+            android:id="@+id/dislike"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:title="Dislike song"
+            android:src="@drawable/thumb_down_outline_24px"/>
+
+        <com.harsh.shah.saavnmp3.utils.customview.BottomSheetItemView
             android:id="@+id/add_to_library"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

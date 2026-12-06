@@ -20,6 +20,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.ThumbRating
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.database.ExoDatabaseProvider
@@ -41,6 +42,7 @@ import com.harsh.shah.saavnmp3.automotive.AutoTrackItem
 import com.harsh.shah.saavnmp3.network.ApiManager
 import com.harsh.shah.saavnmp3.network.utility.RequestNetwork
 import com.harsh.shah.saavnmp3.records.SongResponse
+import com.harsh.shah.saavnmp3.records.sharedpref.SavedLibraries
 import com.harsh.shah.saavnmp3.services.MelotuneMediaLibraryService
 import com.harsh.shah.saavnmp3.widgets.WidgetPlayerProvider
 import com.bumptech.glide.Glide
@@ -95,6 +97,95 @@ object MusicPlayerManager {
             } catch (e: Exception) {
                 Log.e(TAG, "Error notifying playback listener: ${e.message}")
             }
+        }
+    }
+
+    internal var onSongDislikedHook: ((Context, String) -> Unit)? = null
+
+    fun notifyReactionChanged() {
+        notifyPlaybackListeners()
+    }
+
+    fun currentPlayingSongSnapshot(): SavedLibraries.Library.Songs? {
+        val songId = (currentlyPlayingTrackId ?: MUSIC_ID)?.takeIf { it.isNotBlank() } ?: return null
+        val song = CURRENT_TRACK?.data?.firstOrNull()
+        val title = song?.name()?.takeIf { it.isNotBlank() }
+            ?: MUSIC_TITLE?.takeIf { it.isNotBlank() }
+            ?: "Unknown Track"
+        val artists = song?.artists?.primary?.mapNotNull { it?.name()?.takeIf(String::isNotBlank) }
+            ?.takeIf { it.isNotEmpty() }
+            ?.joinToString(", ")
+            ?: song?.artists?.all?.mapNotNull { it?.name()?.takeIf(String::isNotBlank) }
+                ?.takeIf { it.isNotEmpty() }
+                ?.joinToString(", ")
+            ?: MUSIC_DESCRIPTION.orEmpty()
+        val image = song?.image?.lastOrNull()?.url?.takeIf { it.isNotBlank() }
+            ?: IMAGE_URL.orEmpty()
+        return SavedLibraries.Library.Songs(songId, title, artists, image)
+    }
+
+    fun toggleLikeCurrentSong(context: Context? = appContext): Boolean? {
+        val ctx = context ?: return null
+        val snapshot = currentPlayingSongSnapshot() ?: return null
+        val prefs = SharedPreferenceManager.getInstance(ctx)
+        val nowLiked = prefs.toggleLikedSong(snapshot)
+        notifyReactionChanged()
+        return nowLiked
+    }
+
+    fun onTrackDislikedExternally(context: Context, songId: String) {
+        if (songId.isBlank()) return
+        queue.removeByTrackId(songId, currentQueueEntry)
+        SuperMixManager.removeTrackFromCachedSuperMix(context, songId)
+        onSongDislikedHook?.invoke(context, songId)
+    }
+
+    fun toggleDislikeCurrentSong(context: Context? = appContext, skipOnDislike: Boolean = true): Boolean? {
+        val ctx = context ?: return null
+        val snapshot = currentPlayingSongSnapshot() ?: return null
+        val songId = snapshot.id ?: return null
+        val prefs = SharedPreferenceManager.getInstance(ctx)
+        val nowDisliked = prefs.toggleDislikedSong(snapshot)
+        if (nowDisliked) {
+            queue.removeByTrackId(songId, currentQueueEntry)
+            SuperMixManager.removeTrackFromCachedSuperMix(ctx, songId)
+            onSongDislikedHook?.invoke(ctx, songId)
+        }
+        notifyReactionChanged()
+        if (nowDisliked && skipOnDislike && player != null && hasNextQueuedTrack) {
+            nextTrack()
+        }
+        return nowDisliked
+    }
+
+    fun setCurrentSongReaction(
+        reaction: SongReaction,
+        context: Context? = appContext,
+        skipOnDislike: Boolean = true
+    ): SongReaction? {
+        val ctx = context ?: return null
+        val snapshot = currentPlayingSongSnapshot() ?: return null
+        val songId = snapshot.id ?: return null
+        val prefs = SharedPreferenceManager.getInstance(ctx)
+        val updated = prefs.setSongReaction(snapshot, reaction)
+        if (updated == SongReaction.DISLIKED) {
+            queue.removeByTrackId(songId, currentQueueEntry)
+            SuperMixManager.removeTrackFromCachedSuperMix(ctx, songId)
+            onSongDislikedHook?.invoke(ctx, songId)
+        }
+        notifyReactionChanged()
+        if (updated == SongReaction.DISLIKED && skipOnDislike && player != null && hasNextQueuedTrack) {
+            nextTrack()
+        }
+        return updated
+    }
+
+    private fun buildThumbRating(songId: String?): ThumbRating {
+        val ctx = appContext ?: return ThumbRating()
+        return when (SharedPreferenceManager.getInstance(ctx).getSongReaction(songId)) {
+            SongReaction.LIKED -> ThumbRating(true)
+            SongReaction.DISLIKED -> ThumbRating(false)
+            SongReaction.NONE -> ThumbRating()
         }
     }
 
@@ -440,6 +531,7 @@ object MusicPlayerManager {
             .setArtist(artistText ?: "Melotune")
             .setAlbumTitle(albumText)
             .setArtworkUri(artworkUri)
+            .setUserRating(buildThumbRating(MUSIC_ID))
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .setIsBrowsable(false)
             .setIsPlayable(true)
@@ -575,6 +667,7 @@ object MusicPlayerManager {
             .setArtist(artists)
             .setAlbumTitle(song?.album?.name() ?: offlineTrack?.album)
             .setArtworkUri(artwork?.takeIf { it.isNotBlank() }?.let(Uri::parse))
+            .setUserRating(buildThumbRating(trackId))
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .setIsBrowsable(false)
             .setIsPlayable(true)
@@ -693,6 +786,7 @@ object MusicPlayerManager {
 
         recommendationAnchor = anchor
         val queuedTracks = queue.entries.associate { it.track.id to it.track.title.orEmpty() }
+        val dislikedIds = sharedPreferenceManager?.getDislikedSongIds().orEmpty()
         recommendationJob = playbackScope.launch {
             try {
                 val results = seedIds.map { id ->
@@ -705,7 +799,7 @@ object MusicPlayerManager {
                         } else {
                             suspendCancellableCoroutine { continuation ->
                                 RecommendationManager.getRecommendationsForSong(
-                                    context, seed, limit = 10, queuedTracks = queuedTracks
+                                    context, seed, limit = 10, queuedTracks = queuedTracks, excludedIds = dislikedIds
                                 ) { songs ->
                                     if (continuation.isActive) continuation.resume(songs)
                                 }
@@ -719,8 +813,9 @@ object MusicPlayerManager {
 
                 val candidates = (0 until results.maxOf { it.size })
                     .flatMap { rank -> results.mapNotNull { it.getOrNull(rank) } }
-                val recommendations = uniqueSongRecommendations(candidates, currentSong, queuedTracks, limit = 10)
-                    .mapNotNull { it.toQueueTrack() }
+                val recommendations = uniqueSongRecommendations(
+                    candidates, currentSong, queuedTracks, limit = 10, excludedIds = dislikedIds
+                ).mapNotNull { it.toQueueTrack() }
                 queue.appendRecommendations(recommendations)
 
                 if (recommendations.isNotEmpty() && p.playbackState == Player.STATE_ENDED && p.playWhenReady) {

@@ -6,7 +6,7 @@ import java.text.Normalizer
 private val soundtrackCredit = Regex("""\s*\(\s*from\s+[^()]+\)\s*$""", RegexOption.IGNORE_CASE)
 private val titleSeparators = Regex("""[^\p{L}\p{M}\p{N}]+""")
 
-private fun recommendationTitleKey(title: String): String =
+internal fun recommendationTitleKey(title: String): String =
     Normalizer.normalize(title, Normalizer.Form.NFKC)
         .replace(soundtrackCredit, "")
         .lowercase()
@@ -17,9 +17,10 @@ internal fun uniqueSongRecommendations(
     candidates: List<SongResponse.Song?>,
     seed: SongResponse.Song?,
     queuedTracks: Map<String, String>,
-    limit: Int
+    limit: Int,
+    excludedIds: Set<String> = emptySet()
 ): List<SongResponse.Song> {
-    val seenIds = queuedTracks.keys.toMutableSet()
+    val seenIds = (queuedTracks.keys + excludedIds).toMutableSet()
     seed?.id?.let(seenIds::add)
     val seenTitles = queuedTracks.values.mapTo(mutableSetOf(), ::recommendationTitleKey)
     seed?.let { seenTitles.add(recommendationTitleKey(it.name())) }
